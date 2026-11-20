@@ -5,12 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [lib]
-crate-type = ["rlib", "cdylib"]
-
-[features]
-default = ["legacy-abi"]
-legacy-abi = []
-allocation-audit = []
+crate-type = ["cdylib"]
 
 [profile.release]
 opt-level = 3

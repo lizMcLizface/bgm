@@ -684,6 +684,6 @@ impl Envelope4 {
     }
 }
 
-#[cfg(all(feature = "multitimbral", feature = "legacy-abi"))]
+#[cfg(feature = "multitimbral")]
 #[path = "bank.rs"]
 mod bank;

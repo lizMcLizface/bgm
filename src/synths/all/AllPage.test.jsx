@@ -33,7 +33,7 @@ vi.mock('./host', () => {
    wake:async()=>{}, applySceneVoices:async()=>{if(mocks.failScene)throw Error('voice loading failed');}, applyFrontPageLink:async()=>{}, setupMixer:async()=>{}, setSound:async(role,sound)=>{const entry={...sound,name:sound.name??(sound.synth==='tr808'?'Classic':'')};host.loaded[role]=entry;return entry;}, soundOf:()=>null, setTempo:()=>{}, rackValues:()=>null, dispose:vi.fn(), note:()=>{},drum:vi.fn(),
    snapshotSounds:()=>Object.fromEntries(SEQUENCERS.map(({role})=>[role,{selection:host.loaded[role]??{synth:role==='perc'?'scene':'calmbgm',name:scene.name},rack:{},...(role==='perc'?{kit:{},mix:{muted:[],solo:[]}}:{})}])),
    restoreSounds:async(saved)=>{host.loaded=Object.fromEntries(Object.entries(saved).map(([role,entry])=>[role,entry.selection]));},
-   sourcePreviewStatus:role=>({eligible:['lead','counter','bass'].includes(role),kind:'subtractive',reason:'Unsupported source'}), openMonitor:async()=>({dispose:vi.fn()}),
+   openMonitor:async()=>({dispose:vi.fn()}),
    capture:(options)=>{mocks.capture(options);return {
     bars:2,stepsPerBar:16,bpm:90,key:makeKey(),chords:[{bar:0,name:'C',pitchClasses:[0,4,7],scalePcs:[0,2,4,5,7,9,11]},{bar:1,name:'G',pitchClasses:[7,11,2],scalePcs:[0,2,4,5,7,9,11]}],
     progressions:[{startBar:0,bars:1},{startBar:1,bars:1}],
@@ -42,17 +42,15 @@ vi.mock('./host', () => {
   };mocks.hosts.push(host);return host;},
  };
 });
-const previewMock=vi.hoisted(()=>({calls:[]}));
-vi.mock('../../modular-audio/workbenchPreview',()=>{const create=options=>{const controller={stop:vi.fn(async()=>{options.onState('stopped');options.onDone({reason:'stopped',pass:false});}),ready:Promise.resolve({actual:'worker',bufferingLatencyFrames:3072})};previewMock.calls.push({options,controller});return controller;};return {createWorkbenchPreview:create,createWorkbenchTestSuite:options=>create({...options,testSuite:true}),createWorkbenchCapacityComparison:options=>create({...options,comparison:true})};});
 import AllPage,{defaultSequencer} from './AllPage';
 
 let root, container;
-const button = name => [...document.querySelectorAll('button')].find(x => (x.getAttribute('aria-label') === name || x.textContent.trim() === name));
+const button = name => [...container.querySelectorAll('button')].find(x => (x.getAttribute('aria-label') === name || x.textContent.trim() === name));
 beforeEach(async () => {
  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
  localStorage.clear();
  window.history.replaceState(null,'','/');
- previewMock.calls=[];mocks.capture.mockClear();
+ mocks.capture.mockClear();
  mocks.hosts=[];mocks.failScene=false;mocks.continuousRole='lead';
  container = document.createElement('div'); document.body.append(container);
  root = createRoot(container);
@@ -386,7 +384,7 @@ test('continuous playback retains a rolling buffer and resumes from a selected h
 
 test('continuous buffer settings apply finite lookahead and unlimited history',async()=>{
  act(()=>container.querySelector('[aria-label="Setup"]').click());
- const ahead=document.querySelector('[aria-label="Progressions ahead"]'),history=document.querySelector('[aria-label="History retained"]');
+ const ahead=container.querySelector('[aria-label="Progressions ahead"]'),history=container.querySelector('[aria-label="History retained"]');
  act(()=>{ahead.value='2';ahead.dispatchEvent(new Event('change',{bubbles:true}));history.value='infinite';history.dispatchEvent(new Event('change',{bubbles:true}));});
  const mode=container.querySelector('[aria-label="Generator mode"]');
  await act(async()=>{mode.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));});
@@ -936,16 +934,15 @@ test('changing progression count generates immediately before playback',()=>{
 });
 
 test('restores visible surfaces and the selected generator bank without starting audio',async()=>{
- act(()=>{container.querySelector('[aria-controls="all-panel-generator"]').click();container.querySelector('[aria-controls="all-panel-ambience"]').click();button('Scope').click();button('Control').click();});
+ act(()=>{container.querySelector('[aria-controls="all-panel-generator"]').click();container.querySelector('[aria-controls="all-panel-ambience"]').click();button('Scope').click();container.querySelector('[aria-label="Setup"]').click();button('Control').click();});
  act(()=>button('Control').click());
- act(()=>container.querySelector('[aria-label="Setup"]').click());
  act(()=>{window.dispatchEvent(new Event('pagehide'));});
  expect(JSON.parse(localStorage.getItem('synths:all:visibility'))).toMatchObject({panels:{generator:true,ambience:true},scope:true,setup:true});
  act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));
  expect(container.querySelector('[aria-controls="all-panel-generator"]').getAttribute('aria-expanded')).toBe('true');
  expect(container.querySelector('[aria-controls="all-panel-ambience"]').getAttribute('aria-expanded')).toBe('true');
  expect(button('Scope').getAttribute('aria-pressed')).toBe('true');
- expect(container.querySelector('[aria-label="Setup"]').getAttribute('aria-expanded')).toBe('true');
+ expect(container.querySelector('[aria-label="Setup"]').getAttribute('aria-pressed')).toBe('true');
  expect(container.querySelector('.gb-title>span').textContent).toBe('Band');
  expect(container.querySelector('[aria-label="Oscilloscope and spectrum"]').dataset.audio).toBe('off');
  expect(mocks.scheduler.start).not.toHaveBeenCalled();
@@ -1052,89 +1049,4 @@ test('Spread arranges visible objects without changing the song and restores obj
  root=createRoot(container);await act(async()=>root.render(<AllPage/>));
  const restored=container.querySelector('#all-panel-sequencer');expect(restored.dataset.deskObjectId).toBe(seqId);expect(container.querySelector('.keybox').dataset.deskObjectId).toBe(keyId);expect(container.querySelector('.keybox').style.top).toBe('2400px');
  expect({left:restored.style.left,top:restored.style.top,transform:restored.style.transform,zIndex:restored.style.zIndex}).toEqual(pose);
-});
-
-test('owned preview keeps normal transport stopped and stops independently of its keyboard/legacy host',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());
- expect(document.querySelector('[aria-label="Rust preview executor"]').value).toBe('serial');
- await act(async()=>button('Play selected Rust sequence').click());
- expect(previewMock.calls.length).toBeGreaterThan(0);const entry=previewMock.calls.at(-1);
- expect(entry.options.mode).toBe('serial');
- expect(container.querySelector('.tp.play').disabled).toBe(true);mocks.scheduler.stop.mockClear();
- await act(async()=>button('Stop Rust sequence preview').click());
- expect(entry.controller.stop).toHaveBeenCalled();expect(mocks.scheduler.stop).not.toHaveBeenCalled();expect(mocks.hosts.at(-1).dispose).not.toHaveBeenCalled();expect(container.querySelector('.tp.play').disabled).toBe(false);
-});
-
-test('offers an explicit silent worker probe while the normal button keeps ordinary guarded playback',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());expect(document.querySelector('[aria-label="Run silent Rust delivery probe"]')).toBeNull();const mode=document.querySelector('[aria-label="Rust preview executor"]');act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});
- await act(async()=>button('Run silent Rust delivery probe').click());expect(previewMock.calls.at(-1).options).toMatchObject({mode:'worker',silentProbe:true,workerPoolBlocks:6});expect(button('Run silent Rust delivery probe').disabled).toBe(true);expect(container.querySelector('.tp.play').disabled).toBe(true);
- await act(async()=>button('Stop Rust sequence preview').click());await act(async()=>button('Play selected Rust sequence').click());expect(previewMock.calls.at(-1).options.silentProbe).toBe(false);await act(async()=>button('Stop Rust sequence preview').click());
-});
-test('selects a ready pitched set explicitly, exposes unsupported roles and excludes normal transport while active',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());const scope=document.querySelector('[aria-label="Rust preview scope"]');expect(scope.value).toBe('selected');act(()=>{scope.value='pitched-set';scope.dispatchEvent(new Event('change',{bubbles:true}));});expect(document.querySelector('[aria-label="Include Pad in Rust set"]').disabled).toBe(true);expect(document.querySelector('[aria-label="Include Lead in Rust set"]').checked).toBe(true);await act(async()=>button('Play selected Rust sequence').click());const entry=previewMock.calls.at(-1);expect(entry.options.roles).toEqual(['lead','counter','bass']);expect(scope.disabled).toBe(true);expect(container.querySelector('.tp.play').disabled).toBe(true);await act(async()=>button('Stop Rust sequence preview').click());const mode=document.querySelector('[aria-label="Rust preview executor"]');act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});expect(button('Compare Rust worker capacities silently')).toBeUndefined();await act(async()=>button('Run silent Rust delivery probe').click());expect(previewMock.calls.at(-1).options).toMatchObject({roles:['lead','counter','bass'],silentProbe:true});await act(async()=>button('Panic').click());expect(previewMock.calls.at(-1).controller.stop).toHaveBeenCalled();
-});
-test('includes an explicitly ready Wasm drum kit in the source set and offers selected-Drums playback without capacity comparison',async()=>{
- const host=mocks.hosts.at(-1),status=host.sourcePreviewStatus;host.sourcePreviewStatus=role=>role==='perc'?{eligible:true,kind:'percussion'}:status(role);act(()=>container.querySelector('[aria-label="Setup"]').click());const scope=document.querySelector('[aria-label="Rust preview scope"]');act(()=>{scope.value='pitched-set';scope.dispatchEvent(new Event('change',{bubbles:true}));});expect(document.querySelector('[aria-label="Include Drums in Rust set"]').checked).toBe(true);await act(async()=>button('Play selected Rust sequence').click());expect(previewMock.calls.at(-1).options.roles).toEqual(['lead','counter','bass','perc']);await act(async()=>button('Stop Rust sequence preview').click());act(()=>{scope.value='selected';scope.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>container.querySelector('[aria-label="Open Drums sequencer"]').click());const mode=document.querySelector('[aria-label="Rust preview executor"]');act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});expect(button('Compare Rust worker capacities silently')).toBeUndefined();await act(async()=>button('Play selected Rust sequence').click());expect(previewMock.calls.at(-1).options).toMatchObject({role:'perc',roles:null});await act(async()=>button('Panic').click());expect(previewMock.calls.at(-1).controller.stop).toHaveBeenCalled();
-});
-test('requires explicit test-note material for voice auditions and preserves the captured project and remembers explicit audition controls',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());const scope=document.querySelector('[aria-label="Rust preview scope"]');act(()=>{scope.value='pitched-set';scope.dispatchEvent(new Event('change',{bubbles:true}));});const material=document.querySelector('[aria-label="Rust preview material"]');expect(material.value).toBe('captured-score');await act(async()=>button('Play selected Rust sequence').click());const original=JSON.stringify(previewMock.calls.at(-1).options.project);await act(async()=>button('Stop Rust sequence preview').click());act(()=>{material.value='voice-audition';material.dispatchEvent(new Event('change',{bubbles:true}));});expect(button('Play selected Rust sequence')).toBeUndefined();await act(async()=>button('Audition selected Rust voices').click());expect(previewMock.calls.at(-1).options).toMatchObject({audition:true,roles:['lead','counter','bass'],silentProbe:false});expect(JSON.stringify(previewMock.calls.at(-1).options.project)).toBe(original);expect(material.disabled).toBe(true);expect(container.querySelector('.tp.play').disabled).toBe(true);await act(async()=>button('Panic').click());
- const mode=document.querySelector('[aria-label="Rust preview executor"]');act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>button('Probe Rust voice audition silently').click());expect(previewMock.calls.at(-1).options).toMatchObject({audition:true,silentProbe:true});await act(async()=>button('Stop Rust sequence preview').click());act(()=>{scope.value='selected';scope.dispatchEvent(new Event('change',{bubbles:true}));scope.value='pitched-set';scope.dispatchEvent(new Event('change',{bubbles:true}));});expect(document.querySelector('[aria-label="Rust preview material"]').value).toBe('voice-audition');
- act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));if(!document.querySelector('#all-midi-setup'))act(()=>container.querySelector('[aria-label="Setup"]').click());expect(document.querySelector('[aria-label="Rust preview scope"]').value).toBe('pitched-set');
-});
-test('offers a separate captured-input comparison without changing the selected capacity and stops it with Panic',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());expect(button('Compare Rust worker capacities silently')).toBeUndefined();const mode=document.querySelector('[aria-label="Rust preview executor"]');act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});const blocks=document.querySelector('[aria-label="Rust worker PCM capacity"]');act(()=>{blocks.value='8';blocks.dispatchEvent(new Event('change',{bubbles:true}));});
- const order=document.querySelector('[aria-label="Rust comparison order"]');expect(order.value).toBe('six-first');act(()=>{order.value='twelve-first';order.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>button('Compare Rust worker capacities silently').click());const entry=previewMock.calls.at(-1);expect(entry.options).toMatchObject({comparison:true,silentProbe:true,comparisonOrder:'twelve-first'});expect(order.disabled).toBe(true);expect(blocks.value).toBe('8');expect(blocks.disabled).toBe(true);expect(container.querySelector('.tp.play').disabled).toBe(true);expect(button('Compare Rust worker capacities silently').disabled).toBe(true);await act(async()=>button('Panic').click());expect(entry.controller.stop).toHaveBeenCalled();expect(blocks.value).toBe('8');
-});
-
-test('requires explicit eight/twelve-slot comparisons, disables capacity while active and remembers explicit controls on reload',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());let mode=document.querySelector('[aria-label="Rust preview executor"]');
- expect(mode.value).toBe('serial');expect(document.querySelector('[aria-label="Rust worker PCM capacity"]')).toBeNull();
- act(()=>{mode.value='worker';mode.dispatchEvent(new Event('change',{bubbles:true}));});let blocks=document.querySelector('[aria-label="Rust worker PCM capacity"]');expect(blocks.value).toBe('6');
- act(()=>{blocks.value='8';blocks.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>button('Play selected Rust sequence').click());expect(previewMock.calls.at(-1).options).toMatchObject({mode:'worker',workerPoolBlocks:8});expect(blocks.disabled).toBe(true);
- await act(async()=>button('Stop Rust sequence preview').click());act(()=>{blocks.value='12';blocks.dispatchEvent(new Event('change',{bubbles:true}));});await act(async()=>button('Run silent Rust delivery probe').click());expect(previewMock.calls.at(-1).options).toMatchObject({mode:'worker',workerPoolBlocks:12,silentProbe:true});expect(blocks.disabled).toBe(true);
- await act(async()=>button('Stop Rust sequence preview').click());act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));
- if(!document.querySelector('#all-midi-setup'))act(()=>container.querySelector('[aria-label="Setup"]').click());mode=document.querySelector('[aria-label="Rust preview executor"]');expect(mode.value).toBe('worker');expect(document.querySelector('[aria-label="Rust worker PCM capacity"]').value).toBe('12');expect(document.querySelector('[aria-label="Rust comparison order"]').value).toBe('six-first');
-});
-test('Setup opens outside the transformed desk, preserves its parked object identity and closes on Escape',()=>{
- act(()=>window.dispatchEvent(new Event('pagehide')));const before=JSON.parse(localStorage.getItem('synths:all:objects')).objects.find(o=>o.binding==='setup');
- const anchor=container.querySelector('[aria-label="Setup"]');act(()=>anchor.click());const dialog=document.querySelector('#all-midi-setup');
- expect(dialog.classList.contains('setup-dropdown')).toBe(true);expect(container.contains(dialog)).toBe(false);expect(dialog.style.position).toBe('fixed');expect(anchor.getAttribute('aria-expanded')).toBe('true');
- act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));expect(document.querySelector('#all-midi-setup')).toBeNull();expect(document.activeElement).toBe(anchor);
- act(()=>window.dispatchEvent(new Event('pagehide')));const after=JSON.parse(localStorage.getItem('synths:all:objects')).objects.find(o=>o.binding==='setup');expect(after.id).toBe(before.id);expect(after.pose).toEqual(before.pose);expect(after.visible).toBe(false);
-});
-test('changing the selected sequence cancels the owned snapshot rather than leaving stale source audio',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());await act(async()=>button('Play selected Rust sequence').click());const entry=previewMock.calls.at(-1);
- await act(async()=>container.querySelector('[aria-label="Open Drums sequencer"]').click());expect(entry.controller.stop).toHaveBeenCalled();expect(button('Play selected Rust sequence').disabled).toBe(false);
-});
-test('Panic stops the owned preview as well as the existing instruments',async()=>{
- act(()=>container.querySelector('[aria-label="Setup"]').click());await act(async()=>button('Play selected Rust sequence').click());const entry=previewMock.calls.at(-1);
- await act(async()=>button('Panic').click());expect(entry.controller.stop).toHaveBeenCalled();expect(container.querySelector('.tp.play').disabled).toBe(false);
-});
-
-test('top-bar source tests runs all ready sources without desk navigation and survives closing the panel',async()=>{
- act(()=>button('Source tests').click());const dialog=document.querySelector('[role="dialog"][aria-label="Source tests"]');expect(dialog).toBeTruthy();expect(dialog.textContent).not.toContain('MIDI piano');expect(container.contains(dialog)).toBe(false);
- await act(async()=>button('Run full source checks').click());const entry=previewMock.calls.at(-1);expect(entry.options).toMatchObject({testSuite:true,roles:['lead','counter','bass']});expect(button('Run full source checks').disabled).toBe(true);expect(container.querySelector('.tp.play').disabled).toBe(true);
- act(()=>button('Close source tests').click());expect(entry.controller.stop).not.toHaveBeenCalled();act(()=>button('Source tests').click());await act(async()=>button('Stop Rust sequence preview').click());expect(entry.controller.stop).toHaveBeenCalledOnce();
- act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));expect(document.querySelector('#all-midi-setup')).toBeNull();expect(document.activeElement).toBe(button('Source tests'));
-});
-test('remembers the source set, phone buffering and material across reload without starting audio, and resets only test settings',async()=>{
- act(()=>button('Source tests').click());act(()=>button('Use ready sources + phone buffer').click());const bass=document.querySelector('[aria-label="Include Bass in Rust set"]');act(()=>bass.click());const material=document.querySelector('[aria-label="Rust preview material"]');act(()=>{material.value='voice-audition';material.dispatchEvent(new Event('change',{bubbles:true}));});
- const before=mocks.hosts.at(-1).snapshotSounds();act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));act(()=>button('Source tests').click());
- expect(document.querySelector('[aria-label="Rust preview executor"]').value).toBe('worker');expect(document.querySelector('[aria-label="Rust worker PCM capacity"]').value).toBe('12');expect(document.querySelector('[aria-label="Rust preview material"]').value).toBe('voice-audition');expect(document.querySelector('[aria-label="Include Lead in Rust set"]').checked).toBe(true);expect(document.querySelector('[aria-label="Include Bass in Rust set"]').checked).toBe(false);expect(previewMock.calls).toHaveLength(0);
- act(()=>button('Reset test settings').click());expect(document.querySelector('[aria-label="Rust preview executor"]').value).toBe('serial');expect(document.querySelector('[aria-label="Rust preview scope"]').value).toBe('selected');expect(mocks.hosts.at(-1).snapshotSounds()).toEqual(before);expect(previewMock.calls).toHaveLength(0);
-});
-test('source tests exposes an explicit actual drum-kit change without navigating the desk',async()=>{
- act(()=>button('Source tests').click());const kit=document.querySelector('[aria-label="Source test drum kit"]');await act(async()=>{kit.value='hand';kit.dispatchEvent(new Event('change',{bubbles:true}));});expect(mocks.hosts.at(-1).loaded.perc).toMatchObject({synth:'kit',name:'hand'});expect(previewMock.calls).toHaveLength(0);
-});
-test('continuous reload retains actual sounds and mixer choices without saving its generated buffer or replacing a finite song',async()=>{
- act(()=>root.unmount());localStorage.clear();root=createRoot(container);await act(async()=>root.render(<AllPage/>));
- expect(container.querySelector('[aria-label="Generator mode"]').getAttribute('aria-valuetext')).toBe('Continuous');
- act(()=>button('Source tests').click());const kit=document.querySelector('[aria-label="Source test drum kit"]');await act(async()=>{kit.value='hand';kit.dispatchEvent(new Event('change',{bubbles:true}));});
- act(()=>container.querySelector('[aria-label="Drums level"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));const level=container.querySelector('[aria-label="Drums level"]').getAttribute('aria-valuenow');
- act(()=>window.dispatchEvent(new Event('pagehide')));const saved=JSON.parse(localStorage.getItem('synths:all:continuous-sounds'));expect(saved.sounds.perc.selection).toMatchObject({synth:'kit',name:'hand'});expect(saved.project).toBeUndefined();expect(saved.desk.strips.perc.vol).toBe(+level);expect(localStorage.getItem('synths:all:state')).toBeNull();
- act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));expect(mocks.hosts.at(-1).loaded.perc).toMatchObject({synth:'kit',name:'hand'});expect(container.querySelector('[aria-label="Drums level"]').getAttribute('aria-valuenow')).toBe(level);expect(container.querySelector('[aria-label="Generator mode"]').getAttribute('aria-valuetext')).toBe('Continuous');expect(previewMock.calls).toHaveLength(0);
- // A finite song remains authoritative when present; Continuous preferences
- // cannot replace its sounds on a later reload.
- await act(async()=>container.querySelector('[aria-label="Generator mode"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true})));await act(async()=>{const k=document.querySelector('[aria-label="Drums patch"]');k.value='felt';k.dispatchEvent(new Event('change',{bubbles:true}));});act(()=>window.dispatchEvent(new Event('pagehide')));
- act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<AllPage/>));expect(mocks.hosts.at(-1).loaded.perc).toMatchObject({synth:'kit',name:'felt'});expect(container.querySelector('[aria-label="Generator mode"]').getAttribute('aria-valuetext')).toBe('Song');
 });

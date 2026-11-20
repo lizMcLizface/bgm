@@ -37,6 +37,7 @@ Nothing here is known to be right until it has been heard in the app.
 
 ## 3. Parked
 - **Strings** (`docs/STRING_MODEL.md`, `/synths/strings/`): synthesizing them satisfyingly is impractical for now. The work (source-filter test, real-time worklet version, bow-noise bed) is committed and kept as-is. Long and Live were judged "pretty good"; Short, Pizzicato and ensembles are not to be tuned further in the current model.
+- **Modular audio engine (Rust replacement of the WebAudio path), scrapped** (9-14 November 2026): it did not work reliably, ran significantly slower and had stability problems throughout, and the work had become too tangled to tell which parts worked. It never became a default. On 20 November main was restored to `58ff48df` (synth workbenches and parallel effects rig with the metal bench styling, the last known-good state); the 70 engine commits after it remain in history (`bc4e35d0`..`111d282f`), and all 241 engine commits, its docs and the frozen unfinished files are on branch `codex/shelved-modular-audio-engine` (`docs/shelved-audio-engine/README.md` there). Do not merge it back wholesale; a restart needs a concrete measurable benefit first. Modular patching / cable editing was planned on that engine and has no design on the current path yet.
 
 ## Reference docs (not plans)
 `DESIGN.md`, `LIBRARY.md`, `PIANO_MODEL.md`, `RULEBOOK_DESIGN.md`, `COMPOSITION_AUDIT.md`, `MUSIC_THEORY_GROUNDING.md`, `LANDSCAPE_PRESETS.md`, and the format notes (`JP8_TAPE_FORMAT.md`, `P5_SYSEX_FORMAT.md`, `VS_SYSEX_FORMAT.md`).

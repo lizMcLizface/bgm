@@ -1,7 +1,7 @@
 {
   "api": 1,
-  "source": "4ba7fb2e012517b3cf77823a923f00d2fbcc55eab944fc14bf92a982915e9d2f",
-  "wasm": "0b1e85ecd2e369f362b3d4bab913240ee8fefd1050a56807adafae70e5fd2e0f",
-  "bytes": 313590,
+  "source": "3dc22213ee44fe88bc1235b9a97caa1f8685a408a7cbf0526f951061643cbeb8",
+  "wasm": "ff0c9367480a9cdc9ded37269d81770c43c44d490b9b72862af5a9037a39303a",
+  "bytes": 316451,
   "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
 }
