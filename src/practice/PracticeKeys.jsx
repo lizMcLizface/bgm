@@ -1,0 +1,87 @@
+// The practice keyboard. It speaks the app's colour language (labs/piano/intervals.js, as on the main
+// page's pianos and fretboards): a note's colour says its interval.
+// - `exact`:   the keys to press, filled in their interval colour from the chord's root, labelled (R, M3, P5 ...).
+// - `outline`: the chord's notes in one octave, tinted in their interval colour and labelled.
+// - `dim`:     the scale, a bar along the key's front edge in its interval colour from the key's tonic,
+//              as the main page's scale piano marks it.
+// - `root`:    the chord's root, marked "root".
+// - `fingers`: a finger number per key (1 thumb ... 5 little finger), shown in a circle on the key.
+// - `left`:    keys for the left hand, edged in the left hand's colour and tagged "L" (the rest are the right's).
+// Held keys show plain blue while the player plays (no right/wrong while playing, so the cue is what guides);
+// once an answer is judged, `marks` fill keys right (green ✓), wrong (red ✕) or missing (green, striped),
+// over any cue.
+
+import React from 'react';
+import { getIntervalColor, getIntervalLabel } from '../labs/piano/intervals';
+import { spelledOctave } from './chords';
+
+const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+// the double sharp and flat signs are too small to read at key size in most fonts: written as two signs there
+const GLYPH = { right: '✓', wrong: '✕', missing: '?' };
+
+/**
+ * @param {object} props
+ * @param {number} props.low / props.high - MIDI range (both white keys)
+ * @param {number[]} props.exact / outline / dim / root / left / held - MIDI keys
+ * @param {number} props.chordRoot - pitch class the exact / outline colours are counted from
+ * @param {number} props.tonic - pitch class the scale colours are counted from
+ * @param {Record<number, string>} props.fingers - finger numbers by key
+ * @param {Record<number, 'right'|'wrong'|'missing'>} props.marks
+ * @param {number[]} props.next - keys of the chord after this one (timed mode), marked with a dot near the top
+ * @param {string[]|null} props.names - a name per pitch class (chords.js keyboardNames) to write on every key; null: only the Cs
+ * @param {(midi: number, velocity: number) => void} props.onDown
+ * @param {(midi: number) => void} props.onUp
+ */
+export default function PracticeKeys({ low = 36, high = 96, exact = [], outline = [], dim = [], root = [], left = [], fingers = {}, held = [], chordRoot = 0, tonic = 0, marks = {}, names = null, next = [], onDown, onUp }) {
+    const nextSet = new Set(next);
+    const sets = { exact: new Set(exact), outline: new Set(outline), dim: new Set(dim), root: new Set(root), left: new Set(left), held: new Set(held) };
+    const whites = [];
+    for (let m = low; m <= high; m++) if (!isBlack(m)) whites.push(m);
+    const pointers = React.useRef(new Map());
+    const down = (e, midi) => {
+        if (e.button > 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        const r = e.currentTarget.getBoundingClientRect();
+        pointers.current.set(e.pointerId, midi);
+        onDown?.(midi, 0.35 + 0.6 * Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)));
+    };
+    const up = (e) => {
+        const midi = pointers.current.get(e.pointerId);
+        if (midi === undefined) return;
+        pointers.current.delete(e.pointerId);
+        onUp?.(midi);
+    };
+    const keys = [];
+    for (let m = low; m <= high; m++) {
+        const black = isBlack(m), pc = m % 12;
+        const x = black ? whites.indexOf(m - 1) + 1 - 0.31 : whites.indexOf(m);
+        const fromRoot = (pc - chordRoot + 12) % 12, fromTonic = (pc - tonic + 12) % 12;
+        const cls = ['pk', black ? 'black' : 'white'];
+        for (const name of ['dim', 'outline', 'exact', 'root', 'left', 'held']) if (sets[name].has(m)) cls.push(name);
+        const mark = marks[m];
+        if (mark) cls.push('mark', mark);
+        const labelled = !mark && (sets.exact.has(m) || sets.outline.has(m));
+        keys.push(
+            <button key={m} type="button" tabIndex={-1} className={cls.join(' ')} data-midi={m}
+                aria-label={`${NAMES[pc]}${Math.floor(m / 12) - 1}${mark ? ` ${mark}` : ''}`}
+                style={{
+                    left: `${(100 * x) / whites.length}%`, width: `${(100 * (black ? 0.62 : 1)) / whites.length}%`,
+                    '--iv': getIntervalColor(fromRoot), '--scale': getIntervalColor(fromTonic),
+                }}
+                onPointerDown={(e) => down(e, m)} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
+                {labelled && <b className="pk-iv">{getIntervalLabel(fromRoot)}</b>}
+                {mark && <b className="pk-glyph">{GLYPH[mark]}</b>}
+                {nextSet.has(m) && <i className="pk-next" />}
+                {sets.root.has(m) && !mark && <i className="pk-root">root</i>}
+                {sets.left.has(m) && !mark && <i className="pk-hand">L</i>}
+                {fingers[m] && !mark && <i className="pk-finger">{fingers[m]}</i>}
+                {names
+                    ? <small className="pk-name">{names[pc][0]}{names[pc].length > 1 && <span className="pk-acc">{names[pc].slice(1).replace('𝄪', '♯♯').replace('𝄫', '♭♭')}</span>}{pc === 0 && <sub>{spelledOctave(m, names[pc])}</sub>}</small>
+                    : pc === 0 && <small>C{Math.floor(m / 12) - 1}</small>}
+            </button>,
+        );
+    }
+    return <div className="pk-board" role="group" aria-label="Keyboard">{keys}</div>;
+}
