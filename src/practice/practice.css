@@ -230,3 +230,15 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-ivgrid { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
 .pr-ivgrid .pr-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .pr-ivgrid .pr-cell { min-width: 52px; }
+
+/* key delay */
+.pr-delay-run { display: flex; align-items: center; gap: 14px; margin: 14px 0; font-size: 15px; }
+.pr-delay-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); transition: background 60ms; }
+.pr-delay-dot.on { background: #e8b04a; }
+.pr-delay-dot.on.count { background: #7a6a4a; }
+.pr-delay-result { margin: 10px 0; font-size: 15px; }
+.pr-delay-result.bad { color: #e88; }
+.pr-delay-table { margin: 14px 0 6px; border-collapse: collapse; font-size: 14px; }
+.pr-delay-table td { padding: 4px 12px 4px 0; }
+.pr-delay-table input { width: 70px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: inherit; padding: 4px 6px; font: inherit; }
+.pr-muted { color: var(--muted); font-size: 13px; }

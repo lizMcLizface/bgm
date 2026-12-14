@@ -304,6 +304,13 @@ third is 4"). Notes are spelled by letter (a minor third up from G is B♭). Eac
 (all twelve now have one). Sessions still run the chord drill only.
 Open: sessions for intervals; unlocking a chord when its intervals are learned, not only introduced.
 
+**Lessons first and key delay (2026-12-14).** A "Lessons first" setting (on by default): off, every chord and
+interval is asked straight away and the lessons stay in their tab. A Key delay tab measures how late presses
+arrive: tap along to a 90 bpm click for 16 beats, and the median gap from click to tap (strays more than a
+third of a beat off left out; `runTiming.js calibrate`) is saved per input (MIDI, computer keys, on-screen keys,
+localStorage `keyDelay`, also editable by hand). Metronome mode takes it off each press before judging. It
+includes the player's own habit of tapping ahead, which is the point: "on the beat" is judged as they hear it.
+
 ### Phase 6: The reading track (L)
 
 - A staff renderer (a library such as VexFlow, or a small own renderer for grand staff, key signatures,

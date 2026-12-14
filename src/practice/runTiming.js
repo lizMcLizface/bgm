@@ -65,3 +65,27 @@ export function summarize(results, beatSec) {
         tendency: meanOffset === null ? null : meanOffset < -0.05 ? 'rushing' : meanOffset > 0.05 ? 'dragging' : 'steady',
     };
 }
+
+// ---- key delay -------------------------------------------------------------------------------------------
+// Tap along to a click and the median gap between taps and clicks is the player's key delay: the keyboard,
+// its driver, the browser, and the player's own habit (most people tap a little ahead of a click). Timed
+// judging subtracts it, per input (MIDI, computer keys, on-screen keys), so "on the beat" means on the beat
+// for this player on this setup.
+
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+/**
+ * @param {number[]} taps - tap times, context seconds (as heard: metronome.js heardContextTime)
+ * @param {number[]} beats - click times in the same clock
+ * @param {number} beatSec
+ * @returns {{ ms: number, spreadMs: number, count: number }|null} ms: the typical delay (positive: late);
+ *   spreadMs: the median distance from it, how steady the taps were; null with fewer than 6 usable taps
+ */
+export function calibrate(taps, beats, beatSec) {
+    // each tap against its nearest click; a tap more than a third of a beat from any click is a stray
+    const offsets = taps.map((t) => beats.reduce((best, b) => (best === null || Math.abs(t - b) < Math.abs(best) ? t - b : best), null))
+        .filter((d) => d !== null && Math.abs(d) <= beatSec / 3);
+    if (offsets.length < 6) return null;
+    const mid = median(offsets);
+    return { ms: Math.round(mid * 1000), spreadMs: Math.round(median(offsets.map((d) => Math.abs(d - mid))) * 1000), count: offsets.length };
+}

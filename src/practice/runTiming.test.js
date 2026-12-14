@@ -64,3 +64,14 @@ describe('metronome clock', () => {
         m.stop();
     });
 });
+
+describe('key delay', () => {
+    it('is the median gap from tap to click, strays left out', async () => {
+        const { calibrate } = await import('./runTiming');
+        const beats = Array.from({ length: 16 }, (_, i) => i * 0.75);
+        const taps = beats.map((b, i) => b + 0.04 + (i % 2 ? 0.01 : -0.01));
+        taps.push(3.37); // a stray, half way between clicks
+        expect(calibrate(taps, beats, 0.75)).toEqual({ ms: 40, spreadMs: 10, count: 16 });
+        expect(calibrate(taps.slice(0, 4), beats, 0.75)).toBe(null);
+    });
+});

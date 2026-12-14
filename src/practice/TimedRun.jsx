@@ -19,6 +19,7 @@ const BEATS_PER_BAR = 4;
  * @param {(patch: object) => void} props.onSettings
  * @param {() => Promise<AudioContext>} props.ensureAudio
  * @param {object} props.stream - noteStream
+ * @param {Record<string, number>} [props.delays] - measured key delay per source, ms (DelayCheck): taken off each press before judging
  * @param {(lastId: string|null) => { item: object, prompt: object }} props.nextPrompt - the next item and its prompt at the item's tier
  * @param {(item: object, result: object) => void} props.onAnswer
  * @param {number} props.ready / props.total - chords learned well enough for the metronome (mastery.js readyForTempo), of all in the drill
@@ -27,7 +28,7 @@ const BEATS_PER_BAR = 4;
  * @param {(summary: object) => void} [props.onRunEnd] - the run's summary (runTiming.js summarize, plus finished and bpm)
  * @param {(prompt: object|null, next: object|null) => void} props.onCue - the chord the keyboard should show, and the one after it (marked with dots)
  */
-export default function TimedRun({ settings, onSettings, ensureAudio, stream, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd }) {
+export default function TimedRun({ settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd }) {
     const [running, setRunning] = useState(false);
     const [view, setView] = useState(null); // { beat, current, next, countIn }
     const [results, setResults] = useState([]); // { item, prompt, result, label }
@@ -72,7 +73,8 @@ export default function TimedRun({ settings, onSettings, ensureAudio, stream, ne
             r.made++;
         };
         for (let i = 0; i < 3; i++) addSlot();
-        r.unsubscribe = stream.subscribe((e) => log.push({ type: e.type, midi: e.midi, time: heardContextTime(ctx, e.time) }));
+        const delay = { ...delays }; // fixed for the run
+        r.unsubscribe = stream.subscribe((e) => log.push({ type: e.type, midi: e.midi, time: heardContextTime(ctx, e.time) - (delay[e.source] || 0) / 1000 }));
         metronome.start();
         run.current = r;
         setResults([]); setSummary(null); setRunning(true); callbacks.current.onRunning?.(true);

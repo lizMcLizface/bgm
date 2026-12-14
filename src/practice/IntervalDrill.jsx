@@ -16,16 +16,17 @@ import { nextItem, newRecord, shownTier } from './mastery';
  * @param {number} props.startTier
  * @param {object} props.records
  * @param {object} props.taught - lessons taught (lessons.js)
+ * @param {boolean} [props.lessonsFirst] - ask only intervals that have had their lesson
  * @param {(item: object, answer: object) => 'up'|'down'|null} props.onAnswer - scores it, returns the tier change
  * @param {(intervals: number[]) => void} props.onLesson
  * @param {object} props.stream
  * @param {string[]} props.names - a name per pitch class
  * @param {(cue: object) => void} props.onCue
  */
-export default function IntervalDrill({ settings, tonic, scaleId, order, startTier, records, taught, onAnswer, onLesson, stream, names, onCue }) {
+export default function IntervalDrill({ settings, tonic, scaleId, order, startTier, records, taught, lessonsFirst = true, onAnswer, onLesson, stream, names, onCue }) {
     const items = useMemo(() => intervalItems(settings), [settings]);
     const known = (n) => !!taught[`interval|${n}`] || items.some((i) => i.n === n && records[i.id]);
-    const ready = useMemo(() => items.filter((i) => known(i.n)), [items, taught, records]); // eslint-disable-line react-hooks/exhaustive-deps
+    const ready = useMemo(() => (lessonsFirst ? items.filter((i) => known(i.n)) : items), [items, taught, records, lessonsFirst]); // eslint-disable-line react-hooks/exhaustive-deps
     const waiting = useMemo(() => [...new Set(items.map((i) => i.n))].filter((n) => !known(n)), [items, taught, records]); // eslint-disable-line react-hooks/exhaustive-deps
     const views = useMemo(() => Object.fromEntries(items.map((i) => [i.id, records[i.id] ?? newRecord(Math.min(startTier, IV_MAX))])), [items, records, startTier]);
     const starts = useMemo(() => startNotes(tonic === 'all' ? 0 : tonic, scaleId, tonic === 'all' ? 'all' : settings.from), [tonic, scaleId, settings.from]);
@@ -114,7 +115,7 @@ export default function IntervalDrill({ settings, tonic, scaleId, order, startTi
                     <div className="pr-row" key={dir}>
                         <span className="pr-rowkey">{dir === 'up' ? '↑' : '↓'}</span>
                         {items.filter((i) => i.dir === dir).map((item) => {
-                            const r = views[item.id], locked = !known(item.n);
+                            const r = views[item.id], locked = lessonsFirst && !known(item.n);
                             return (
                                 <button key={item.id} className={`pr-cell${item.id === current?.item.id ? ' now' : ''}${r.seen ? '' : ' new'}${locked ? ' locked' : ''}`}
                                     title={locked ? `${INTERVALS[item.n].name}: not introduced yet. Click for its lesson` : `${INTERVALS[item.n].name} ${dir}: ${IV_TIERS[r.tier].label}${r.seen ? `, ${r.clean} clean of ${r.seen}` : ', not asked yet'}`}
