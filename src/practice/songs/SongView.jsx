@@ -8,6 +8,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LIBRARY } from './library';
 import { songSteps, barStarts, handNotes, secondsPerQuarter } from './model';
 import { songFromMidi } from './midiFile';
+import { songFromFile } from './musicXml';
+import MutopiaBrowser from './MutopiaBrowser.jsx';
 import { estimateDifficulty, LEVEL_WORDS } from './difficulty';
 import { startRun, runStep, summarizeRun, accompaniment } from './songPlay';
 import Score from './Score.jsx';
@@ -123,15 +125,18 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
     }, [song, hands, steps]);
     useEffect(() => () => { onRoll(null); onCue({}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+    const [browsing, setBrowsing] = useState(false);
+    const addSong = (s) => {
+        const next = [...imported.filter((x) => x.id !== s.id), s];
+        setImported(next);
+        try { localStorage.setItem(IMPORTED, JSON.stringify(next)); } catch { setError(`${s.title} is added for now, but the browser's storage is full: remove a song or two to keep it.`); }
+        set({ songId: s.id, from: 1, to: Math.min(8, barStarts(s).length), hands: 'right' });
+        setBrowsing(false);
+    };
     const importFile = async (file) => {
         if (!file) return;
         setError('');
-        try {
-            const s = songFromMidi(await file.arrayBuffer(), file.name);
-            const next = [...imported.filter((x) => x.id !== s.id), s];
-            setImported(next); save(IMPORTED, next);
-            set({ songId: s.id, from: 1, to: 0, hands: 'right' });
-        } catch (e) { setError(`Could not read ${file.name}: ${e.message}`); }
+        try { addSong(await songFromFile(file, { fromMidi: songFromMidi })); } catch (e) { setError(`Could not read ${file.name}: ${e.message}`); }
     };
     const forget = () => {
         const next = imported.filter((x) => x.id !== song.id);
@@ -146,14 +151,17 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
             <div className="pr-song-head">
                 <label>Song
                     <select value={song.id} onChange={(e) => set({ songId: e.target.value, from: 1, to: 0 })}>
-                        {songs.map(({ song: s, diff }) => <option key={s.id} value={s.id}>Level {diff.level} · {s.title}{s.source.startsWith('imported') ? ' (yours)' : ''}</option>)}
+                        {songs.map(({ song: s, diff }) => <option key={s.id} value={s.id}>Level {diff.level} · {s.title}{s.source.startsWith('imported') ? ' (yours)' : s.mutopia ? ' (Mutopia)' : ''}</option>)}
                     </select>
                 </label>
-                <label className="pr-file">Import a MIDI file
-                    <input type="file" accept=".mid,.midi,audio/midi" onChange={(e) => { importFile(e.target.files[0]); e.target.value = ''; }} />
+                <button className={browsing ? 'small now' : 'small'} onClick={() => setBrowsing((b) => !b)}>Find a piece…</button>
+                <label className="pr-file">Or open a file (MIDI, MusicXML)
+                    <input type="file" accept=".mid,.midi,.musicxml,.mxl,.xml,audio/midi,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" onChange={(e) => { importFile(e.target.files[0]); e.target.value = ''; }} />
                 </label>
-                {song.source.startsWith('imported') && <button className="small" onClick={forget}>Remove this one</button>}
+                {song.pdf && <a className="small" href={song.pdf} target="_blank" rel="noreferrer">Printed score (PDF)</a>}
+                {imported.some((x) => x.id === song.id) && <button className="small" onClick={forget}>Remove this one</button>}
             </div>
+            {browsing && <MutopiaBrowser onAdd={addSong} have={new Set(imported.map((x) => x.id))} onClose={() => setBrowsing(false)} />}
             {error && <p className="pr-delay-result bad">{error}</p>}
             <div className="pr-song-title">
                 <h2>{song.title}</h2>

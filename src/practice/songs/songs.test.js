@@ -175,3 +175,81 @@ describe('playing in time', () => {
         expect([speedUp(0.5), speedUp(0.75), speedUp(1)]).toEqual([0.6, 0.8, 1]);
     });
 });
+
+import { songFromMusicXml, unzipMxl, songFromFile } from './musicXml';
+import { zipSync, strToU8 } from 'fflate';
+
+const XML = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Little Piece</work-title></work>
+  <identification><creator type="composer">Anon.</creator></identification>
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>2</divisions><key><fifths>-1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
+      <direction><sound tempo="90"/></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>
+      <backup><duration>2</duration></backup>
+      <note><rest/><duration>2</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+    <measure number="1">
+      <note><grace/><pitch><step>E</step><octave>5</octave></pitch><voice>1</voice><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>4</duration><tie type="start"/><voice>1</voice><staff>1</staff></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><tie type="stop"/><voice>1</voice><staff>1</staff></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>6</duration><voice>5</voice><staff>2</staff></note>
+      <note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>6</duration><voice>5</voice><staff>2</staff></note>
+      <note><chord/><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>6</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff></note>
+      <backup><duration>6</duration></backup>
+      <forward><duration>2</duration></forward>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+describe('MusicXML', () => {
+    it('reads a two-staff piano part: upbeat, ties, chords, grace notes, backup and forward', () => {
+        const song = songFromMusicXml(XML, 'little.musicxml');
+        expect(song).toMatchObject({ title: 'Little Piece', composer: 'Anon.', bpm: 90, beats: 3, unit: 4, keyFifths: -1, pickup: 1 });
+        expect(song.notes.map((n) => [n.midi, n.start, n.dur, n.hand[0]])).toEqual([
+            [72, 0, 1, 'r'], [53, 1, 3, 'l'], [57, 1, 3, 'l'], [58, 1, 3, 'l'], [77, 1, 3, 'r'],
+            [76, 4, 0.5, 'r'], [74, 4.5, 0.5, 'r'], [48, 5, 2, 'l'], [72, 5, 2, 'r'],
+        ]);
+        expect(barStarts(song)).toEqual([0, 1, 4]);
+    });
+    it('opens compressed .mxl files and tells file kinds apart', async () => {
+        const zip = zipSync({ 'META-INF/container.xml': strToU8('<container><rootfiles><rootfile full-path="score/little.xml"/></rootfiles></container>'), 'score/little.xml': strToU8(XML) });
+        expect(unzipMxl(zip)).toBe(XML);
+        const file = (bytes, name) => ({ name, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+        expect((await songFromFile(file(zip, 'little.mxl'), { fromMidi: songFromMidi })).title).toBe('Little Piece');
+        expect((await songFromFile(file(strToU8(XML), 'little.xml'), { fromMidi: songFromMidi })).notes).toHaveLength(9);
+        expect((await songFromFile(file(new Uint8Array(smf()), 't.mid'), { fromMidi: songFromMidi })).bpm).toBe(100);
+        expect(() => songFromMusicXml('<score-timewise/>')).toThrow(/Timewise/);
+    });
+});
+
+import { songFromMutopia } from './MutopiaBrowser.jsx';
+import catalog from './mutopia.json';
+
+describe('Mutopia', () => {
+    it('lists solo keyboard pieces with where to fetch them', () => {
+        expect(catalog.pieces.length).toBeGreaterThan(400);
+        for (const p of catalog.pieces) {
+            expect(p.midi).toMatch(/^[\w.-]+\/[\w./-]+\.mid$/);
+            expect(p.instrument).toMatch(/piano/i);
+            expect(p.license).toMatch(/Public Domain|Creative Commons/);
+        }
+    });
+    it('makes a song carrying the piece, its licence and the printed score', () => {
+        const piece = { id: 897, title: 'Giselle', composer: 'A. Adam', years: '1803–1856', opus: '', arranger: 'arr. L. S.', style: 'Classical', license: 'Public Domain', midi: 'AdamA/giselle/giselle.mid', pdf: 'AdamA/giselle/giselle-a4.pdf' };
+        const song = songFromMutopia(piece, smf());
+        expect(song).toMatchObject({ id: 'mutopia:897', title: 'Giselle', composer: 'A. Adam (1803–1856)', mutopia: 897, pdf: 'https://www.mutopiaproject.org/ftp/AdamA/giselle/giselle-a4.pdf' });
+        expect(song.license).toMatch(/Public Domain; from the Mutopia Project, piece 897/);
+        expect(song.notes).toHaveLength(3);
+    });
+});

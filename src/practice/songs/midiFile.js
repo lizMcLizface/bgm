@@ -101,13 +101,18 @@ export function songFromMidi(buffer, fileName = 'Imported MIDI') {
         const start = snap(n.startTick / division);
         return { midi: n.midi, start, dur: Math.max(0.25, snap(n.endTick / division) - start), vel: n.vel, track: n.track, channel: n.channel };
     });
-    // hands: two tracks or two channels with notes are right and left (the higher one right); else split
+    // hands: with notes on two or more tracks (or channels), the tracks are parted where their average pitches
+    // are furthest apart, the higher ones right (LilyPond, as on Mutopia, writes a track per staff or voice);
+    // with one, the notes are split by register
     const by = (k) => [...new Set(notes.map((n) => n[k]))];
-    const pick = by('track').length === 2 ? 'track' : by('channel').length === 2 ? 'channel' : null;
+    const pick = by('track').length >= 2 ? 'track' : by('channel').length >= 2 ? 'channel' : null;
     if (pick) {
-        const [a, b] = by(pick), mean = (v) => { const xs = notes.filter((n) => n[pick] === v).map((n) => n.midi); return xs.reduce((s, x) => s + x, 0) / xs.length; };
-        const rightOne = mean(a) >= mean(b) ? a : b;
-        notes = notes.map((n) => ({ ...n, hand: n[pick] === rightOne ? 'right' : 'left' }));
+        const mean = (v) => { const xs = notes.filter((n) => n[pick] === v).map((n) => n.midi); return xs.reduce((s, x) => s + x, 0) / xs.length; };
+        const ranked = by(pick).map((v) => ({ v, m: mean(v) })).sort((a, b) => b.m - a.m);
+        let cut = 1, gap = -1;
+        for (let i = 1; i < ranked.length; i++) if (ranked[i - 1].m - ranked[i].m > gap) { gap = ranked[i - 1].m - ranked[i].m; cut = i; }
+        const right = new Set(ranked.slice(0, cut).map((r) => r.v));
+        notes = notes.map((n) => ({ ...n, hand: right.has(n[pick]) ? 'right' : 'left' }));
     } else notes = splitHands(notes);
     // the song starts at its first note's bar
     const beats = time?.beats ?? 4, unit = time?.unit ?? 4, barLen = (beats * 4) / unit;

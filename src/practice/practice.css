@@ -281,3 +281,13 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-offset { padding: 1px 8px; border-radius: 999px; background: #4a2a1c; }
 .pr-offset.ok { background: #1f3d2b; }
 .pr-best { margin: 0; }
+.pr-mutopia { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); display: flex; flex-direction: column; gap: 8px; }
+.pr-mutopia-head { display: flex; justify-content: space-between; align-items: center; }
+.pr-mutopia-head h3 { margin: 0; font-size: 17px; }
+.pr-mutopia input[type=search] { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; color: inherit; padding: 6px 8px; font: inherit; min-width: 220px; }
+.pr-mutopia-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.pr-mutopia-list li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-top: 1px solid var(--line); }
+.pr-mutopia-list .pr-level { min-width: 26px; text-align: center; }
+.pr-mutopia-title { flex: 1; font-size: 14px; line-height: 1.35; }
+.pr-mutopia-title .pr-muted { font-size: 12px; }
+.pr-mutopia a.small, .pr-song-head a.small { color: var(--muted); font-size: 13px; }

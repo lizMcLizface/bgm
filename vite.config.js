@@ -81,6 +81,8 @@ function localBanks(isPublic) {
 // Served at the root of calmbgm.com (GitHub Pages with a custom domain:
 // public/CNAME). Asset and worklet URLs still go through
 // import.meta.env.BASE_URL, so a sub-path deploy only needs `base` changed.
+const MUTOPIA_PROXY = { '^/mutopia/ftp/': { target: 'https://www.mutopiaproject.org', changeOrigin: true, rewrite: (p) => p.replace(/^\/mutopia/, '') } };
+
 export default defineConfig(({ mode }) => {
   const isPublic = mode === 'public', outDir = isPublic ? 'dist-public' : 'dist';
   return {
@@ -101,6 +103,10 @@ export default defineConfig(({ mode }) => {
             // whichever small module happens to import it first (it was "FirefoxAndroidNotice").
             output: { manualChunks: (id) => (/node_modules[\/](react|react-dom|scheduler)[\/]/.test(id) ? 'react' : undefined) } },
     },
+    // /practice's Mutopia browser fetches a piece's MIDI file through here: mutopiaproject.org sends no CORS
+    // headers. Only its ftp/ files are passed on (src/practice/songs/mutopia.json lists them).
+    server: { proxy: MUTOPIA_PROXY },
+    preview: { proxy: MUTOPIA_PROXY },
     test: {
         environment: 'jsdom',
         globals: true,

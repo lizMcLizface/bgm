@@ -421,8 +421,21 @@ in the falling notes, misses red on the score, the last offset. A pass ends with
 on time, the average lean early or late, and up to three trouble bars to loop. Repeat goes round again;
 "Speed up when clean" adds a notch of tempo (50-100% in tens) after each clean pass. The other hand sounds on
 its beat; the key delay (Key delay tab) is taken off each press. Best per range kept apart from wait mode,
-with the fastest clean tempo. Not yet: MusicXML, fingering on the score, a check of the Minuet and Für Elise
-against a printed edition.
+with the fastest clean tempo.
+
+**Built (c), 2026-12-15**: MusicXML import (musicXml.js): partwise .musicxml/.xml and compressed .mxl (fflate),
+the two-staff part as the hands (else two parts by register, else a split), ties joined, grace and cue notes
+left out, backup/forward, upbeat from a short or implicit first bar, tempo from <sound> or the metronome mark;
+repeats are played once as written. MIDI files with more than two tracks (LilyPond writes one per voice) are
+parted into hands where the tracks' average pitches are furthest apart. The Mutopia browser
+(MutopiaBrowser.jsx, "Find a piece…"): 576 solo keyboard pieces (tools/mutopiaCatalog.mjs, from Mutopia's
+search table) each with an estimated level, length and bar count from its MIDI file (tools/mutopiaLevels.mjs,
+files cached in .tmp/mutopia); search, level range, style, licence, order; "Practise" fetches the MIDI file
+through the dev server's /mutopia/ftp proxy (vite.config.js; Mutopia sends no CORS headers) and opens the first
+8 bars; a link to the printed PDF. Levels against known grades: Schumann Op. 68/1 at 2, the Bach minuets at 2,
+BWV 846 prelude 4 and fugue 7, the whole Für Elise 6, Satie's Gymnopédies 5 and Debussy's first Arabesque 8
+(about a level high). Not yet: recommendations from what has been played, fingering on the score, a check of
+the Minuet and Für Elise against a printed edition; the proxy only exists on the dev and preview servers.
 
 ## 6. Guitar and bass
 
