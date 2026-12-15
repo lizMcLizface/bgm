@@ -138,3 +138,40 @@ describe('wait mode', () => {
         expect(accompaniment(steps, 5, left).map((n) => n.midi)).toEqual([59]); // bar 2: B3
     });
 });
+
+import { leadIn, metronomeFor, createTimedJudge, summarizeTimed, describeOffset, speedUp } from './timedSong';
+
+describe('playing in time', () => {
+    const minuet = LIBRARY.find((s) => s.id === 'minuet-g'), elise = LIBRARY.find((s) => s.id === 'fur-elise');
+    it('counts in a bar, and puts an upbeat at the end of the bar before', () => {
+        expect(leadIn(minuet, songSteps(minuet, 'right'))).toBe(3);
+        expect(leadIn(elise, songSteps(elise, 'right'))).toBe(2.5); // a 3/8 bar, then two 16ths before the downbeat
+        expect(leadIn(minuet, songSteps(minuet, 'right', { from: 3, to: 6 }))).toBe(3);
+        expect(metronomeFor(elise, 1)).toEqual({ bpm: 132, beatsPerBar: 3 });
+    });
+    it('matches presses to the nearest note of that pitch, and counts missed, extra and off-time notes per bar', () => {
+        const steps = songSteps(minuet, 'right', { to: 6 }); // D5/q G4/8 A4/8 B4/8 C5/8 | D5/q G4/q G4/q
+        const judge = createTimedJudge(steps, (q) => q * 0.5); // 120 bpm, from 0
+        expect(judge.press(74, 0.03)).toMatchObject({ offset: expect.closeTo(0.03) });
+        expect(judge.press(67, 0.5 + 0.2)).toMatchObject({ offset: expect.closeTo(0.2) }); // late
+        expect(judge.press(61, 0.9)).toMatchObject({ extra: true, bar: 0 });
+        judge.press(71, 1.0); // A4 skipped, B4 on time
+        expect(judge.close(1.3).map((n) => n.midi)).toEqual([69]);
+        for (const [m, q] of [[72, 2.5], [74, 3], [67, 4], [67, 5]]) judge.press(m, q * 0.5);
+        judge.close(10);
+        expect(judge.done).toBe(true);
+        const sum = summarizeTimed(judge);
+        expect(sum).toMatchObject({ notes: 8, hit: 7, missed: 1, extra: 1, bars: 2, clean: 1, trouble: [{ bar: 1, missed: 1, extra: 1, off: 1 }] });
+        expect(describeOffset(0.03)).toBe('on time');
+        expect(describeOffset(-0.15)).toBe('early 150 ms');
+    });
+    it('gives two quick presses of the same key to two notes', () => {
+        const steps = songSteps(minuet, 'right', { from: 3, to: 6 }); // bar 2: D5 G4 G4
+        const judge = createTimedJudge(steps, (q) => q * 0.25); // 240 bpm: the Gs 0.25 s apart
+        expect(judge.press(67, 1.0 + 0.1).note.start).toBe(4);
+        expect(judge.press(67, 1.25 - 0.05).note.start).toBe(5);
+    });
+    it('speeds up a notch after a clean pass', () => {
+        expect([speedUp(0.5), speedUp(0.75), speedUp(1)]).toEqual([0.6, 0.8, 1]);
+    });
+});

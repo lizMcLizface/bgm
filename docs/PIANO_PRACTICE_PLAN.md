@@ -411,8 +411,18 @@ rhythm and how independent the hands are, with the reasons shown; calibrated on 
 blocking, the other hand sounding along at the chosen tempo; at the end, clean bars and up to three trouble
 bars, each a button that loops bars around it; best per song, hands and bar range. Score.jsx draws the grand
 staff with VexFlow (loaded on first use) with a cursor, missed chords in red, the other hand grey; SongRoll.jsx
-shows falling notes over the keyboard that slide to each step. Not yet: falling notes in time, MusicXML,
-fingering on the score, a check of the Minuet and Für Elise against a printed edition.
+shows falling notes over the keyboard that slide to each step.
+
+**Built (b), 2026-12-15**: Play "In time" (timedSong.js, TimedSong.jsx). A bar of count-in (an upbeat starts
+where it falls in the bar), the metronome per written beat, the notes falling at the tempo. Each press matches
+the nearest note of its pitch within 250 ms; a note unplayed when its window closes is missed, a press that
+matches nothing is extra, a hit more than 130 ms off counts against its bar. Live: hits green and misses red
+in the falling notes, misses red on the score, the last offset. A pass ends with clean bars, notes played and
+on time, the average lean early or late, and up to three trouble bars to loop. Repeat goes round again;
+"Speed up when clean" adds a notch of tempo (50-100% in tens) after each clean pass. The other hand sounds on
+its beat; the key delay (Key delay tab) is taken off each press. Best per range kept apart from wait mode,
+with the fastest clean tempo. Not yet: MusicXML, fingering on the score, a check of the Minuet and Für Elise
+against a printed edition.
 
 ## 6. Guitar and bass
 
