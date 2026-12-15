@@ -10,16 +10,18 @@ import { songSteps, barStarts, handNotes, secondsPerQuarter } from './model';
 import { songFromMidi } from './midiFile';
 import { songFromFile } from './musicXml';
 import MutopiaBrowser from './MutopiaBrowser.jsx';
+import WhatNext from './WhatNext.jsx';
 import { estimateDifficulty, LEVEL_WORDS } from './difficulty';
 import { startRun, runStep, summarizeRun, accompaniment } from './songPlay';
 import Score from './Score.jsx';
 import TimedSong from './TimedSong.jsx';
 import { SPEEDS } from './timedSong';
+import { fingerSong, fingersAt } from './songFingering';
 
 const IMPORTED = 'practiceSongs', PROGRESS = 'songProgress', SETTINGS = 'songSettings';
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or private */ } };
-const DEFAULTS = { songId: 'au-clair', hands: 'right', view: 'both', light: true, along: true, speed: 1, from: 1, to: 0, play: 'wait', click: true, repeat: true, speedUp: true };
+const DEFAULTS = { songId: 'au-clair', hands: 'right', view: 'both', light: true, along: true, speed: 1, from: 1, to: 0, play: 'wait', click: true, repeat: true, speedUp: true, fingers: true };
 const KEY_TONIC = (fifths) => (((7 * fifths) % 12) + 12) % 12;
 
 /**
@@ -48,12 +50,14 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
     const steps = useMemo(() => songSteps(song, hands, range), [song, hands, range]);
     const handDiff = useMemo(() => estimateDifficulty(song, hands), [song, hands]);
     const others = useMemo(() => (hands === 'both' ? [] : handNotes(song, hands === 'right' ? 'left' : 'right')), [song, hands]);
+    const fingers = useMemo(() => (settings.fingers ? fingerSong(song) : null), [song, settings.fingers]);
+    const played = hands === 'both' ? ['right', 'left'] : [hands];
 
     const [run, setRun] = useState(() => startRun(steps));
     const [summary, setSummary] = useState(null);
     const [flash, setFlash] = useState(null); // the last wrong key
     const live = useRef({});
-    live.current = { run, steps, others, settings, song, hands };
+    live.current = { run, steps, others, settings, song, hands, fingers, played, handDiff };
     const restart = useCallback(() => { setRun(startRun(live.current.steps)); setSummary(null); setFlash(null); }, []);
     useEffect(() => { restart(); }, [steps, restart]);
 
@@ -69,7 +73,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
     };
 
     useEffect(() => stream.subscribe((e) => {
-        const { run: r, steps: st, song: sg, hands: h } = live.current;
+        const { run: r, steps: st, song: sg, hands: h, handDiff: hd } = live.current;
         if (live.current.settings.play === 'time') return;
         if (r.done) { if (e.type === 'on') restart(); return; }
         const { run: next, what } = runStep(r, e);
@@ -87,7 +91,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                 setProgress((p) => {
                     const old = p[id] ?? { runs: 0, best: 0 };
                     const pct = sum.bars ? sum.clean / sum.bars : 0;
-                    const out = { ...p, [id]: { runs: old.runs + 1, best: Math.max(old.best, pct), last: Date.now(), trouble: sum.trouble.map((t) => t.bar) } };
+                    const out = { ...p, [id]: { runs: old.runs + 1, best: Math.max(old.best, pct), last: Date.now(), trouble: sum.trouble.map((t) => t.bar), level: hd.level } };
                     save(PROGRESS, out);
                     return out;
                 });
@@ -107,31 +111,36 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
         const marks = flash != null ? { [flash]: 'wrong' } : {};
         if (!step || !settings.light) { onCue({ tonic, chordRoot: tonic, marks }); return; }
         const left = step.notes.filter((n) => n.hand === 'left').map((n) => n.midi);
-        onCue({ exact: step.midis, left, tonic, chordRoot: tonic, marks });
-    }, [step, settings.light, flash, song, timed]); // eslint-disable-line react-hooks/exhaustive-deps
+        onCue({ exact: step.midis, left, tonic, chordRoot: tonic, marks, fingers: fingersAt(fingers, step.start, played) });
+    }, [step, settings.light, flash, song, timed, fingers]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         onRoll(settings.view !== 'score' ? { song, hands, at: at ?? (steps[steps.length - 1]?.start ?? 0) + 1, clock: timed ? clock : null } : null);
     }, [song, hands, at, settings.view, timed, clock]); // eslint-disable-line react-hooks/exhaustive-deps
-    const timedCue = useCallback((cue) => onCue(live.current.settings.light ? cue : { ...cue, exact: undefined, left: undefined }), [onCue]);
+    const timedCue = useCallback((cue) => {
+        const { settings: s, fingers: f, played: p } = live.current;
+        onCue(s.light ? { ...cue, fingers: fingersAt(f, cue.start, p) } : { ...cue, exact: undefined, left: undefined });
+    }, [onCue]);
     const onPass = useCallback((sum) => {
         const id = `${song.id}|${hands}|${steps[0]?.bar ?? 0}-${steps[steps.length - 1]?.bar ?? 0}|time`;
         setProgress((p) => {
             const old = p[id] ?? { runs: 0, best: 0, fastestClean: 0 };
             const pct = sum.bars ? sum.clean / sum.bars : 0, clean = sum.clean === sum.bars && !sum.missed;
-            const out = { ...p, [id]: { runs: old.runs + 1, best: Math.max(old.best, pct), fastestClean: clean ? Math.max(old.fastestClean, sum.speed) : old.fastestClean, last: Date.now() } };
+            const out = { ...p, [id]: { runs: old.runs + 1, best: Math.max(old.best, pct), fastestClean: clean ? Math.max(old.fastestClean, sum.speed) : old.fastestClean, last: Date.now(), level: handDiff.level } };
             save(PROGRESS, out);
             return out;
         });
-    }, [song, hands, steps]);
+    }, [song, hands, steps, handDiff]);
     useEffect(() => () => { onRoll(null); onCue({}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const [browsing, setBrowsing] = useState(false);
+    const [panel, setPanel] = useState(null); // 'find' (the Mutopia browser) or 'next' (what next?)
+    const allSongs = useMemo(() => songs.map((x) => x.song), [songs]);
+    const openStep = (patch) => { set({ from: 1, to: 0, ...patch }); setPanel(null); };
     const addSong = (s) => {
         const next = [...imported.filter((x) => x.id !== s.id), s];
         setImported(next);
         try { localStorage.setItem(IMPORTED, JSON.stringify(next)); } catch { setError(`${s.title} is added for now, but the browser's storage is full: remove a song or two to keep it.`); }
-        set({ songId: s.id, from: 1, to: Math.min(8, barStarts(s).length), hands: 'right' });
-        setBrowsing(false);
+        set({ songId: s.id, from: 1, to: Math.min(8, barStarts(s).length), hands: 'right', play: 'wait' });
+        setPanel(null);
     };
     const importFile = async (file) => {
         if (!file) return;
@@ -154,14 +163,16 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                         {songs.map(({ song: s, diff }) => <option key={s.id} value={s.id}>Level {diff.level} · {s.title}{s.source.startsWith('imported') ? ' (yours)' : s.mutopia ? ' (Mutopia)' : ''}</option>)}
                     </select>
                 </label>
-                <button className={browsing ? 'small now' : 'small'} onClick={() => setBrowsing((b) => !b)}>Find a piece…</button>
+                <button className={panel === 'next' ? 'small now' : 'small'} onClick={() => setPanel((x) => (x === 'next' ? null : 'next'))} title="Suggestions from what you have played: the next step on pieces you have started, and new pieces at your level">What next?</button>
+                <button className={panel === 'find' ? 'small now' : 'small'} onClick={() => setPanel((x) => (x === 'find' ? null : 'find'))}>Find a piece…</button>
                 <label className="pr-file">Or open a file (MIDI, MusicXML)
                     <input type="file" accept=".mid,.midi,.musicxml,.mxl,.xml,audio/midi,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" onChange={(e) => { importFile(e.target.files[0]); e.target.value = ''; }} />
                 </label>
-                {song.pdf && <a className="small" href={song.pdf} target="_blank" rel="noreferrer">Printed score (PDF)</a>}
+                {song.pdf && <a className="small" href={song.pdf.replace('https://www.mutopiaproject.org/ftp/', '/mutopia/ftp/')} target="_blank" rel="noreferrer">Printed score (PDF)</a>}
                 {imported.some((x) => x.id === song.id) && <button className="small" onClick={forget}>Remove this one</button>}
             </div>
-            {browsing && <MutopiaBrowser onAdd={addSong} have={new Set(imported.map((x) => x.id))} onClose={() => setBrowsing(false)} />}
+            {panel === 'find' && <MutopiaBrowser onAdd={addSong} have={new Set(imported.map((x) => x.id))} onClose={() => setPanel(null)} />}
+            {panel === 'next' && <WhatNext progress={progress} songs={allSongs} onOpen={openStep} onAdd={addSong} onClose={() => setPanel(null)} />}
             {error && <p className="pr-delay-result bad">{error}</p>}
             <div className="pr-song-title">
                 <h2>{song.title}</h2>
@@ -196,6 +207,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                     </select>
                 </label>
                 <label className="pr-check"><input type="checkbox" checked={settings.light} onChange={(e) => set({ light: e.target.checked })} />Light the keys</label>
+                <label className="pr-check" title="Suggested fingering, worked out for this piece: on the score and on the lit keys. Printed editions may differ"><input type="checkbox" checked={settings.fingers} onChange={(e) => set({ fingers: e.target.checked })} />Fingering</label>
                 {timed && <>
                     <label className="pr-check"><input type="checkbox" checked={settings.click} onChange={(e) => set({ click: e.target.checked })} />Click</label>
                     <label className="pr-check" title="Go round again after each pass"><input type="checkbox" checked={settings.repeat} onChange={(e) => set({ repeat: e.target.checked })} />Repeat</label>
@@ -210,6 +222,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                     <strong>{summary.clean === summary.bars ? 'Clean run' : `${summary.clean} of ${summary.bars} bars clean`}</strong>
                     {summary.trouble.length > 0 && <span>Trouble: {summary.trouble.map((t) => <button key={t.bar} className="small" onClick={() => loopBar(t.bar)} title={`Loop bars ${Math.max(1, t.bar - 1)}-${Math.min(bars, t.bar + 1)}`}>bar {t.bar} ({t.wrong} wrong)</button>)}</span>}
                     <span className="pr-muted">Play any key to go again.</span>
+                    <button className="small" onClick={() => setPanel('next')}>What next?</button>
                 </> : <>
                     <span>Bar {barNow ?? '–'} of {bars} · step {Math.min(run.index + 1, steps.length)} of {steps.length}{run.wrong.length ? ` · ${run.wrong.length} wrong` : ''}</span>
                     <button className="small" onClick={restart} disabled={run.index === 0 && !run.wrong.length}>Restart</button>
@@ -217,7 +230,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                 </>}
             </div>}
             {best && <p className="pr-muted pr-best">Best here{timed ? ' in time' : ''}: {Math.round(best.best * 100)}% clean bars over {best.runs} run{best.runs > 1 ? 's' : ''}{best.fastestClean ? `, clean at ${Math.round(best.fastestClean * 100)}% tempo` : ''}</p>}
-            {settings.view !== 'roll' && <Score song={song} at={at} missed={missed} hands={hands} />}
+            {settings.view !== 'roll' && <Score song={song} at={at} missed={missed} hands={hands} fingers={fingers} />}
         </div>
     );
 }

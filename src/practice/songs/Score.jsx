@@ -1,10 +1,12 @@
 // The grand staff of a song, drawn with VexFlow (MIT; its Bravura font is bundled, nothing is fetched). The
 // layout comes from notation.js; this draws it in systems that wrap to the box's width, and marks each chord's
 // drawing with its start time so the cursor (`at`) can colour the chord being asked for. VexFlow is loaded on
-// first use, so the rest of the page does not carry it.
+// first use, so the rest of the page does not carry it. With `fingers` (songFingering.js), each chord of the hands
+// being played carries its finger numbers: above the treble staff's notes, below the bass staff's.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { layoutSong, keySpec } from './notation';
+import { fingerKey } from './songFingering';
 
 let vexflow = null;
 async function loadVexFlow() {
@@ -21,9 +23,9 @@ const STAFF_GAP = 80, SYSTEM = 200, MIN_BAR = 170, LEAD = 90;
  * Draws the song; returns a map from a chord's start (quarter notes) to its SVG elements.
  * @param {HTMLElement} box
  */
-export async function drawScore(box, song, width, { hands = 'both', muted = true } = {}) {
+export async function drawScore(box, song, width, { hands = 'both', muted = true, fingers = null } = {}) {
     const VF = await loadVexFlow();
-    const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet } = VF;
+    const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet, FretHandFinger, Modifier } = VF;
     box.innerHTML = '';
     const bars = layoutSong(song), spec = keySpec(song.keyFifths ?? 0);
     const perLine = Math.max(1, Math.floor((width - 20 - LEAD) / MIN_BAR));
@@ -58,6 +60,15 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                 const notes = items.map((it) => {
                     const n = new StaveNote({ keys: it.keys, duration: `${it.code}${it.rest ? 'r' : ''}`, clef: hand === 'right' ? 'treble' : 'bass', autoStem: !it.rest });
                     if (it.dots) Dot.buildAndAttach([n], { all: true });
+                    const f = fingers && !it.rest && !it.tieIn && (hands === 'both' || hands === hand) ? fingers.get(fingerKey(hand, it.source)) : null;
+                    if (f) {
+                        const order = it.midis.map((_, q) => q);
+                        if (hand === 'left') order.reverse();
+                        for (const q of order) {
+                            const finger = f[it.midis[q]];
+                            if (finger) n.addModifier(new FretHandFinger(String(finger)).setPosition(hand === 'right' ? Modifier.Position.ABOVE : Modifier.Position.BELOW), q);
+                        }
+                    }
                     return n;
                 });
                 // triplets in threes
@@ -115,8 +126,9 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
  * @param {number|null} props.at - the start of the chord asked for now (quarter notes)
  * @param {Set<number>} [props.missed] - starts of chords missed in this run, drawn red
  * @param {'right'|'left'|'both'} props.hands - the other hand is drawn grey
+ * @param {Map<string, Record<number, number>>|null} [props.fingers] - fingerSong's fingering, shown for the hands played
  */
-export default function Score({ song, at, missed, hands }) {
+export default function Score({ song, at, missed, hands, fingers = null }) {
     const box = useRef(null), marks = useRef(new Map());
     const [width, setWidth] = useState(0);
     const [ready, setReady] = useState(0);
@@ -129,10 +141,10 @@ export default function Score({ song, at, missed, hands }) {
     useEffect(() => {
         if (!width) return undefined;
         let live = true;
-        drawScore(box.current, song, width, { hands }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
+        drawScore(box.current, song, width, { hands, fingers }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
             .catch((e) => { if (live && box.current) box.current.textContent = `The score could not be drawn: ${e.message}`; });
         return () => { live = false; };
-    }, [song, width, hands]);
+    }, [song, width, hands, fingers]);
     useEffect(() => {
         for (const [start, els] of marks.current) {
             for (const el of els) {

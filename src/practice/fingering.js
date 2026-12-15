@@ -15,7 +15,7 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 export const isBlack = (m) => BLACK.has(((m % 12) + 12) % 12);
 
 // relaxed span [min, max] in half steps, from the lower-numbered finger to the higher, played outwards
-const RELAXED = {
+export const RELAXED = {
     '1-2': [1, 5], '1-3': [3, 7], '1-4': [5, 9], '1-5': [7, 10],
     '2-3': [1, 3], '2-4': [3, 4], '2-5': [5, 6],
     '3-4': [1, 3], '3-5': [3, 4],
@@ -44,7 +44,7 @@ export function moveCost(f, g, d, aBlack, bBlack) {
 }
 
 /** Cost of placing finger g on a key. */
-function placeCost(g, black, outerEnd) {
+export function placeCost(g, black, outerEnd) {
     let cost = 0;
     if (g === 1 && black) cost += 3;
     if (g === 5 && black) cost += 1;
@@ -61,7 +61,7 @@ function placeCost(g, black, outerEnd) {
 // Where each finger rests over a five-finger position (C D E F G). In a pattern that is not a plain scale, a move
 // that does not fit the hand's position moves the whole hand (walking up on two fingers); that costs a little.
 const REST = { 1: 0, 2: 2, 3: 4, 4: 5, 5: 7 };
-function shiftCost(f, g, d) {
+export function shiftCost(f, g, d) {
     if ((g > f) !== (d > 0) || d === 0) return 0; // crossings are costed already
     const off = Math.abs(d - (REST[g] - REST[f]));
     return off > 1 ? (off - 1) * 0.4 : 0;

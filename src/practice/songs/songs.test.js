@@ -235,6 +235,7 @@ describe('MusicXML', () => {
 
 import { songFromMutopia } from './MutopiaBrowser.jsx';
 import catalog from './mutopia.json';
+import { existsSync } from 'node:fs';
 
 describe('Mutopia', () => {
     it('lists solo keyboard pieces with where to fetch them', () => {
@@ -245,11 +246,93 @@ describe('Mutopia', () => {
             expect(p.license).toMatch(/Public Domain|Creative Commons/);
         }
     });
+    it('has a local copy of every MIDI file (tools/mutopiaMirror.mjs)', () => {
+        const missing = catalog.pieces.filter((p) => !existsSync(`practice/mutopia/ftp/${p.midi}`)).map((p) => p.midi);
+        expect(missing).toEqual([]);
+    });
     it('makes a song carrying the piece, its licence and the printed score', () => {
         const piece = { id: 897, title: 'Giselle', composer: 'A. Adam', years: '1803–1856', opus: '', arranger: 'arr. L. S.', style: 'Classical', license: 'Public Domain', midi: 'AdamA/giselle/giselle.mid', pdf: 'AdamA/giselle/giselle-a4.pdf' };
         const song = songFromMutopia(piece, smf());
-        expect(song).toMatchObject({ id: 'mutopia:897', title: 'Giselle', composer: 'A. Adam (1803–1856)', mutopia: 897, pdf: 'https://www.mutopiaproject.org/ftp/AdamA/giselle/giselle-a4.pdf' });
+        expect(song).toMatchObject({ id: 'mutopia:897', title: 'Giselle', composer: 'A. Adam (1803–1856)', mutopia: 897, pdf: '/mutopia/ftp/AdamA/giselle/giselle-a4.pdf' });
         expect(song.license).toMatch(/Public Domain; from the Mutopia Project, piece 897/);
         expect(song.notes).toHaveLength(3);
+    });
+});
+
+import { fingerHandSteps, fingerSong, fingersAt } from './songFingering';
+import { fingerRun } from '../fingering';
+
+describe('fingering a song', () => {
+    const fingers = (id, hand, n) => { const song = LIBRARY.find((s) => s.id === id), steps = songSteps(song, hand); return fingerHandSteps(steps, hand).slice(0, n).map((f) => f.join('')); };
+    it('fingers the Minuet in G as printed editions do', () => {
+        // D5 G4 A4 B4 C5 D5 G4 G4 | E5 C5 D5 E5 F#5 G5 G4 G4
+        expect(fingers('minuet-g', 'right', 16).join(' ')).toBe('5 1 2 3 4 5 1 1 4 1 2 3 4 5 1 1');
+        expect(fingers('minuet-g', 'left', 7).join(' ')).toBe('531 4 3 2 3 4 5'); // the opening chord, then down to G
+    });
+    it('fingers the opening of Für Elise as printed editions do', () => {
+        expect(fingers('fur-elise', 'right', 8).join(' ')).toBe('5 4 5 4 5 2 4 3');
+        expect(fingers('fur-elise', 'left', 3).join(' ')).toBe('5 2 1');
+    });
+    it('agrees with the scale fingering on a plain scale', () => {
+        const up = [60, 62, 64, 65, 67, 69, 71, 72];
+        const song = { notes: up.map((midi, i) => ({ midi, start: i, dur: 1, hand: 'right' })), beats: 4, unit: 4, pickup: 0, bpm: 90 };
+        expect(fingerHandSteps(songSteps(song, 'right'), 'right')).toEqual(fingerRun(up, 'right').map((f) => [f]));
+    });
+    it('puts chord fingers in order across the hand and skips more than five keys', () => {
+        const song = { notes: [[48, 0], [52, 0], [55, 0], [60, 0], [64, 0], [67, 0], [55, 1], [60, 1], [64, 1]].map(([midi, start]) => ({ midi, start, dur: 1, hand: 'right' })), beats: 4, unit: 4, pickup: 0, bpm: 90 };
+        const f = fingerHandSteps(songSteps(song, 'right'), 'right');
+        expect(f[0]).toBeNull();
+        expect(f[1][0]).toBeLessThan(f[1][1]);
+        expect(f[1][1]).toBeLessThan(f[1][2]);
+        expect(fingersAt(fingerSong(song), 1)).toEqual({ 55: f[1][0], 60: f[1][1], 64: f[1][2] });
+    });
+    it('fingers every built-in song in both hands', () => {
+        for (const song of LIBRARY) {
+            const map = fingerSong(song);
+            for (const hand of ['right', 'left']) for (const st of songSteps(song, hand)) expect(Object.keys(fingersAt(map, st.start, [hand])).map(Number).sort((a, b) => a - b)).toEqual(st.midis);
+        }
+    });
+});
+
+import { parseProgress, standings, yourLevel, nextStep, recommend } from './recommend';
+
+describe('what to play next', () => {
+    const songs = LIBRARY;
+    const entry = (best, extra = {}) => ({ runs: 2, best, last: 1000, ...extra });
+    const bars = (id) => barStarts(LIBRARY.find((s) => s.id === id)).length;
+    it('reads the progress keys', () => {
+        expect(parseProgress({ 'twinkle|right|0-7': entry(1), 'mutopia:12|both|2-5|time': entry(0.5), junk: {} })).toEqual([
+            { id: 'twinkle', hands: 'right', from: 0, to: 7, timed: false, runs: 2, best: 1, last: 1000 },
+            { id: 'mutopia:12', hands: 'both', from: 2, to: 5, timed: true, runs: 2, best: 0.5, last: 1000 },
+        ]);
+    });
+    it('counts a piece as solid when most of its bars have gone clean', () => {
+        const n = bars('twinkle');
+        const half = standings(parseProgress({ 'twinkle|right|0-3': entry(1) }), new Map(songs.map((s) => [s.id, s])))[0];
+        expect(half.solid).toBe(false);
+        const whole = standings(parseProgress({ 'twinkle|right|0-3': entry(1), [`twinkle|right|4-${n - 1}`]: entry(0.9) }), new Map(songs.map((s) => [s.id, s])))[0];
+        expect(whole).toMatchObject({ solid: true, coverage: 1 });
+    });
+    it('suggests the next step on a started piece', () => {
+        const map = new Map(songs.map((s) => [s.id, s])), n = bars('minuet-g');
+        const st = (p) => nextStep(standings(parseProgress(p), map)[0]);
+        expect(st({ 'minuet-g|right|2-5': entry(0.5) }).open).toMatchObject({ from: 3, to: 6, play: 'wait' });
+        expect(st({ 'minuet-g|right|0-7': entry(1) }).open).toMatchObject({ from: 9, to: Math.min(n, 16) });
+        expect(st({ [`minuet-g|right|0-${n - 1}`]: entry(1) }).open).toMatchObject({ hands: 'both' });
+        expect(st({ [`minuet-g|both|0-${n - 1}`]: entry(1) }).open).toMatchObject({ play: 'time', speed: 0.7 });
+        expect(st({ [`minuet-g|both|0-${n - 1}`]: entry(1), [`minuet-g|both|0-${n - 1}|time`]: entry(1, { fastestClean: 0.8 }) }).open).toMatchObject({ play: 'time', speed: 0.9 });
+        expect(st({ [`minuet-g|both|0-${n - 1}`]: entry(1), [`minuet-g|both|0-${n - 1}|time`]: entry(1, { fastestClean: 1 }) })).toBeNull();
+    });
+    it('aims new pieces at your level or a little above', () => {
+        const start = recommend({ progress: {}, songs, catalog: catalog.pieces });
+        expect(start.level).toMatchObject({ level: 1, any: false });
+        expect(start.fresh.length).toBe(4);
+        for (const f of start.fresh) expect(f.level).toBeLessThanOrEqual(2);
+        const n = bars('minuet-g');
+        const later = recommend({ progress: { [`minuet-g|both|0-${n - 1}`]: entry(1, { level: 3 }) }, songs, catalog: catalog.pieces });
+        expect(later.level).toMatchObject({ level: 3, any: true, mostlyRight: false });
+        expect(later.fresh.map((f) => f.level).every((l) => l >= 3 && l <= 4)).toBe(true);
+        expect(new Set(later.fresh.map((f) => f.composer)).size).toBe(later.fresh.length);
+        expect(later.going[0].song.id).toBe('minuet-g');
     });
 });

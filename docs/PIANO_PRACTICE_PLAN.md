@@ -434,8 +434,23 @@ files cached in .tmp/mutopia); search, level range, style, licence, order; "Prac
 through the dev server's /mutopia/ftp proxy (vite.config.js; Mutopia sends no CORS headers) and opens the first
 8 bars; a link to the printed PDF. Levels against known grades: Schumann Op. 68/1 at 2, the Bach minuets at 2,
 BWV 846 prelude 4 and fugue 7, the whole Für Elise 6, Satie's Gymnopédies 5 and Debussy's first Arabesque 8
-(about a level high). Not yet: recommendations from what has been played, fingering on the score, a check of
-the Minuet and Für Elise against a printed edition; the proxy only exists on the dev and preview servers.
+(about a level high). The proxy only exists on the dev and preview servers.
+
+**Built (d), 2026-12-15**: Fingering for a whole song (songFingering.js), per hand: the scale drill's dynamic
+programme over the song's steps, with chords (fingers in order across the hand, each neighbouring pair costed
+by its relaxed span), whole-hand shifts as an alternative to any move (cheaper over a rest; the same finger
+reused within reach costs), 5 at the outer end of what is near, no crossing straight after a leap, crossings
+over a fourth or more kept for where nothing else fits. Shown on the score (above the treble, below the bass,
+for the hands played) and on the lit keys; a "Fingering" checkbox. It matches printed editions on the Minuet in
+G and the opening of Für Elise (tested). "What next?" (recommend.js, WhatNext.jsx): your level is the hardest
+piece played clean (85% of a run's bars) over 90% of its bars, the right hand's own when you mostly play it
+alone; per started piece the next step (bars still going wrong, the next eight bars, both hands, in time at
+70% then a notch faster); four new pieces at that level or half a level above, short ones first, one per
+composer, from the built-in set and the Mutopia catalogue. Progress entries now carry the level they were
+played at. Mutopia mirror (tools/mutopiaMirror.mjs): every catalogued piece's MIDI file (7 MB, committed) and
+A4 PDF (about 85 MB, git-ignored) under practice/mutopia/ftp/; the dev and preview servers serve them first and
+only go to the site for a missing file; a local `vite build` copies them into dist/. Not yet: a check of the
+Minuet and Für Elise encodings against a printed edition.
 
 ## 6. Guitar and bass
 

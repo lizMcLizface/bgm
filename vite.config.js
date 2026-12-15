@@ -78,6 +78,31 @@ function localBanks(isPublic) {
     };
 }
 
+// /practice's copy of the Mutopia Project files it uses (tools/mutopiaMirror.mjs): the dev and preview servers
+// serve /mutopia/ftp/ from practice/mutopia/ftp/, and only a file missing there goes on to the site through
+// MUTOPIA_PROXY below. A local `vite build` copies the folder into dist/; the public build leaves it out.
+const MUTOPIA_DIR = 'practice/mutopia';
+function localMutopia(isPublic) {
+    const types = { mid: 'audio/midi', pdf: 'application/pdf' };
+    const serve = (req, res, next) => {
+        const [pathname] = req.url.split('?');
+        if (!pathname.startsWith('/mutopia/ftp/')) return next();
+        const root = path.resolve(MUTOPIA_DIR), file = path.resolve(root, decodeURIComponent(pathname.slice('/mutopia/'.length)));
+        if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return next();
+        res.setHeader('Content-Type', types[path.extname(file).slice(1)] ?? 'application/octet-stream');
+        fs.createReadStream(file).pipe(res);
+    };
+    return {
+        name: 'local-mutopia',
+        configureServer(server) { server.middlewares.use(serve); },
+        configurePreviewServer(server) { server.middlewares.use(serve); },
+        writeBundle(options) {
+            if (isPublic || !fs.existsSync(MUTOPIA_DIR)) return;
+            fs.cpSync(MUTOPIA_DIR, path.join(options.dir, 'mutopia'), { recursive: true });
+        },
+    };
+}
+
 // Served at the root of calmbgm.com (GitHub Pages with a custom domain:
 // public/CNAME). Asset and worklet URLs still go through
 // import.meta.env.BASE_URL, so a sub-path deploy only needs `base` changed.
@@ -87,7 +112,7 @@ export default defineConfig(({ mode }) => {
   const isPublic = mode === 'public', outDir = isPublic ? 'dist-public' : 'dist';
   return {
     base: '/',
-    plugins: [react(), directorySlash(), localBanks(isPublic), localRainReferences(isPublic), startupPreload(),
+    plugins: [react(), directorySlash(), localBanks(isPublic), localMutopia(isPublic), localRainReferences(isPublic), startupPreload(),
         // DEV_HTTPS=1 serves the dev server over a self-signed certificate: other devices on the network need a secure origin for AudioWorklet
         ...(process.env.DEV_HTTPS ? [basicSsl()] : [])],
     build: {
@@ -103,8 +128,8 @@ export default defineConfig(({ mode }) => {
             // whichever small module happens to import it first (it was "FirefoxAndroidNotice").
             output: { manualChunks: (id) => (/node_modules[\/](react|react-dom|scheduler)[\/]/.test(id) ? 'react' : undefined) } },
     },
-    // /practice's Mutopia browser fetches a piece's MIDI file through here: mutopiaproject.org sends no CORS
-    // headers. Only its ftp/ files are passed on (src/practice/songs/mutopia.json lists them).
+    // /practice's Mutopia browser fetches a piece's MIDI file or PDF through here when practice/mutopia/ has no
+    // copy (localMutopia above): mutopiaproject.org sends no CORS headers. Only its ftp/ files are passed on.
     server: { proxy: MUTOPIA_PROXY },
     preview: { proxy: MUTOPIA_PROXY },
     test: {

@@ -1,7 +1,8 @@
 // Finding a piece in the Mutopia Project's library (mutopiaproject.org: free sheet music typeset with LilyPond,
 // public domain or Creative Commons per piece). The catalogue (mutopia.json, tools/mutopiaCatalog.mjs) lists
 // the solo keyboard pieces with an estimated level each (tools/mutopiaLevels.mjs); "Practise" fetches the
-// piece's MIDI file through the dev server's /mutopia proxy and adds it to your songs.
+// piece's MIDI file from the dev server's /mutopia/ftp/: the local copy in practice/mutopia/ (tools/mutopiaMirror.mjs),
+// or the site itself through the proxy for a file not copied yet. It adds the piece to your songs.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { songFromMidi } from './midiFile';
@@ -17,9 +18,20 @@ export function songFromMutopia(piece, bytes) {
     return {
         ...song, id: `mutopia:${piece.id}`, title: piece.title, composer: [piece.composer, piece.years && `(${piece.years})`].filter(Boolean).join(' '),
         source: 'Mutopia Project', license: `${piece.license}; from the Mutopia Project, piece ${piece.id} (mutopiaproject.org)`,
-        note: [piece.opus, piece.arranger, piece.style].filter(Boolean).join(' · '), mutopia: piece.id, pdf: piece.pdf ? `https://www.mutopiaproject.org/ftp/${piece.pdf}` : null,
+        note: [piece.opus, piece.arranger, piece.style].filter(Boolean).join(' · '), mutopia: piece.id, pdf: piece.pdf ? `/mutopia/ftp/${piece.pdf}` : null,
     };
 }
+
+/** Fetch a catalogue entry's MIDI file and make it a song. */
+export async function fetchMutopia(piece) {
+    const res = await fetch(`/mutopia/ftp/${piece.midi}`);
+    if (!res.ok) throw new Error(`the download failed (${res.status})`);
+    return songFromMutopia(piece, await res.arrayBuffer());
+}
+
+/** The catalogue, loaded once on first use. */
+let catalogue = null;
+export const loadCatalog = () => (catalogue ??= import('./mutopia.json').then((m) => m.default ?? m));
 
 /**
  * @param {object} props
@@ -32,7 +44,7 @@ export default function MutopiaBrowser({ onAdd, have, onClose }) {
     const [query, setQuery] = useState(() => { try { return JSON.parse(localStorage.getItem('mutopiaFilter')) ?? {}; } catch { return {}; } });
     const [shown, setShown] = useState(PAGE);
     const [busy, setBusy] = useState(null), [error, setError] = useState('');
-    useEffect(() => { import('./mutopia.json').then((m) => setCatalog(m.default ?? m)); }, []);
+    useEffect(() => { loadCatalog().then(setCatalog); }, []);
     const q = { text: '', min: 1, max: 4, style: '', license: '', sort: 'level', ...query };
     const set = (patch) => { const next = { ...q, ...patch }; setQuery(next); setShown(PAGE); try { localStorage.setItem('mutopiaFilter', JSON.stringify(next)); } catch { /* private mode */ } };
     const styles = useMemo(() => (catalog ? [...new Set(catalog.pieces.map((p) => p.style).filter(Boolean))].sort() : []), [catalog]);
@@ -49,10 +61,8 @@ export default function MutopiaBrowser({ onAdd, have, onClose }) {
     const practise = async (p) => {
         setBusy(p.id); setError('');
         try {
-            const res = await fetch(`/mutopia/ftp/${p.midi}`);
-            if (!res.ok) throw new Error(`the download failed (${res.status})`);
-            onAdd(songFromMutopia(p, await res.arrayBuffer()));
-        } catch (e) { setError(`${p.title}: ${e.message}. The library is fetched through the dev server; it needs a connection.`); }
+            onAdd(await fetchMutopia(p));
+        } catch (e) { setError(`${p.title}: ${e.message}. The pieces come from the dev server (its local copy, or the site through it).`); }
         setBusy(null);
     };
 
@@ -83,7 +93,7 @@ export default function MutopiaBrowser({ onAdd, have, onClose }) {
                         <li key={p.id}>
                             <span className="pr-level" title={`Estimated: ${LEVEL_WORDS[p.level]}; the right hand alone ${p.rightLevel}`}>{p.level}</span>
                             <span className="pr-mutopia-title"><strong>{p.title}</strong>{p.opus && <i> {p.opus}</i>}<br /><span className="pr-muted">{p.composer}{p.arranger ? ` · ${p.arranger}` : ''} · {p.style} · {p.bars} bars · {minutes(p.seconds)} · {short(p.license)}</span></span>
-                            {p.pdf && <a className="small" href={`https://www.mutopiaproject.org/ftp/${p.pdf}`} target="_blank" rel="noreferrer">PDF</a>}
+                            {p.pdf && <a className="small" href={`/mutopia/ftp/${p.pdf}`} target="_blank" rel="noreferrer">PDF</a>}
                             <button className="small" disabled={busy != null || have.has(`mutopia:${p.id}`)} onClick={() => practise(p)}>{have.has(`mutopia:${p.id}`) ? 'Added' : busy === p.id ? 'Fetching…' : 'Practise'}</button>
                         </li>
                     ))}

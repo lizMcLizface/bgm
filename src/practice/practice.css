@@ -284,6 +284,7 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-mutopia { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); display: flex; flex-direction: column; gap: 8px; }
 .pr-mutopia-head { display: flex; justify-content: space-between; align-items: center; }
 .pr-mutopia-head h3 { margin: 0; font-size: 17px; }
+.pr-next h4 { margin: 6px 0 0; font-size: 14px; color: var(--muted); font-weight: 600; }
 .pr-mutopia input[type=search] { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; color: inherit; padding: 6px 8px; font: inherit; min-width: 220px; }
 .pr-mutopia-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
 .pr-mutopia-list li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-top: 1px solid var(--line); }

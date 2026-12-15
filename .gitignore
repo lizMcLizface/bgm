@@ -37,3 +37,5 @@ reports/survey_generator/data/notes.jsonl.gz
 # Rust build output and generated evidence. Already-tracked reports stay tracked.
 synth-engine/*/target/
 /reports/
+# /practice's copy of the Mutopia printed scores (tools/mutopiaMirror.mjs, about 85 MB): kept on this machine; the MIDI files are committed
+practice/mutopia/**/*.pdf

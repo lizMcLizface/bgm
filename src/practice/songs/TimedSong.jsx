@@ -97,7 +97,7 @@ export default function TimedSong({ song, steps, others, settings, onSettings, e
                 r.shownStep = i; r.shownFlash = flash;
                 const s = st[i], marks = flash != null ? { [flash]: 'wrong' } : {};
                 const tn = props.current.tonic;
-                props.current.onCue(s ? { exact: s.midis, left: s.notes.filter((n) => n.hand === 'left').map((n) => n.midi), tonic: tn, chordRoot: tn, marks } : { tonic: tn, chordRoot: tn, marks });
+                props.current.onCue(s ? { start: s.start, exact: s.midis, left: s.notes.filter((n) => n.hand === 'left').map((n) => n.midi), tonic: tn, chordRoot: tn, marks } : { tonic: tn, chordRoot: tn, marks });
                 props.current.onAt(s ? s.start : null);
             }
             const pos = posAt(now), countIn = pos < first;
