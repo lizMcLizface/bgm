@@ -9,7 +9,7 @@
 // - `left`:    keys for the left hand, edged in the left hand's colour and tagged "L" (the rest are the right's).
 // Held keys show plain blue while the player plays (no right/wrong while playing, so the cue is what guides);
 // once an answer is judged, `marks` fill keys right (green ✓), wrong (red ✕) or missing (green, striped),
-// over any cue.
+// over any cue. Under the keys, a line says what the marks showing now mean (KeyLegend).
 
 import React from 'react';
 import { getIntervalColor, getIntervalLabel } from '../labs/piano/intervals';
@@ -19,6 +19,7 @@ const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 // the double sharp and flat signs are too small to read at key size in most fonts: written as two signs there
 const GLYPH = { right: '✓', wrong: '✕', missing: '?' };
+const FINGER_NAMES = { 1: 'thumb', 2: 'index finger', 3: 'middle finger', 4: 'ring finger', 5: 'little finger' };
 
 /**
  * @param {object} props
@@ -76,12 +77,27 @@ export default function PracticeKeys({ low = 36, high = 96, exact = [], outline 
                 {nextSet.has(m) && <i className="pk-next" />}
                 {sets.root.has(m) && !mark && <i className="pk-root">root</i>}
                 {sets.left.has(m) && !mark && <i className="pk-hand">L</i>}
-                {fingers[m] && !mark && <i className="pk-finger">{fingers[m]}</i>}
+                {fingers[m] && !mark && <i className="pk-finger" title={`Finger ${fingers[m]}: ${FINGER_NAMES[fingers[m]]}`}>{fingers[m]}</i>}
                 {names
                     ? <small className="pk-name">{names[pc][0]}{names[pc].length > 1 && <span className="pk-acc">{names[pc].slice(1).replace('𝄪', '♯♯').replace('𝄫', '♭♭')}</span>}{pc === 0 && <sub>{spelledOctave(m, names[pc])}</sub>}</small>
                     : pc === 0 && <small>C{Math.floor(m / 12) - 1}</small>}
             </button>,
         );
     }
-    return <div className="pk-board" role="group" aria-label="Keyboard">{keys}</div>;
+    const shown = { fingers: Object.keys(fingers).length > 0, intervals: sets.exact.size + sets.outline.size > 0, root: sets.root.size > 0, left: sets.left.size > 0, marks: Object.keys(marks).length > 0 };
+    return <>
+        <div className="pk-board" role="group" aria-label="Keyboard">{keys}</div>
+        <KeyLegend {...shown} />
+    </>;
+}
+
+/** What the marks on the keys mean, for the ones showing. */
+export function KeyLegend({ fingers, intervals, root, left, marks }) {
+    const parts = [];
+    if (fingers) parts.push(<span key="f"><i className="pk-finger inline">1</i>–<i className="pk-finger inline">5</i> which finger: 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger (numbered the same way on both hands)</span>);
+    if (intervals) parts.push(<span key="i"><b>R, M3, P5…</b> each lit key's interval from the root (R): M3 a major third, m3 a minor third, P5 a perfect fifth</span>);
+    if (root) parts.push(<span key="r"><b>root</b> where the chord or run starts</span>);
+    if (left) parts.push(<span key="l"><b>L</b> the left hand's keys</span>);
+    if (marks) parts.push(<span key="m"><b>✓</b> right · <b>✕</b> wrong · <b>?</b> the key that was wanted</span>);
+    return parts.length ? <p className="pk-legend">{parts}</p> : null;
 }

@@ -178,23 +178,33 @@ export function liveCue(prompt, attempt) {
 
 // ---- judge -----------------------------------------------------------------------------------------------
 // The run is followed under every octave it could be in (only as written at the lit-keys tier): each candidate
-// is a shift in octaves with its own progress. A key that fits no candidate ends the attempt.
+// is a shift in octaves with its own progress. A key that fits no candidate is a slip: it is marked and counted,
+// and the run waits at the same note for the right key, so one slip does not throw the run away (user,
+// 2026-12-15: starting over from the top after every slip was punishing and broke the flow). With `strict` a
+// slip ends the attempt instead. A finished run is clean with no slips, still counts as played with a few, and
+// as missed with more than ROUGH of its steps slipped (and at least three).
 
 const SHIFTS = [-36, -24, -12, 0, 12, 24, 36];
 
+export const ROUGH = 0.15;
+
 /** A fresh attempt. */
-export const startScaleAttempt = (target) => ({
-    target,
+export const startScaleAttempt = (target, { strict = false } = {}) => ({
+    target, strict,
     cands: (target.anyOctave ? SHIFTS : [0]).map((shift) => ({ shift, step: 0, hit: [] })),
-    played: [], onsets: [], result: null,
+    played: [], onsets: [], slips: [], result: null,
 });
+
+/** Too many slips for the run to count as played. */
+export const roughRun = (slips, steps) => slips >= 3 && slips > steps * ROUGH;
 
 /** The candidate furthest along: the one feedback describes. */
 export const progress = (a) => a.cands.reduce((best, c) => (!best || c.step > best.step || (c.step === best.step && c.hit.length > best.hit.length) ? c : best), null) ?? { shift: 0, step: 0, hit: [] };
 
 /**
- * Feeds one note event. result: { ok, clean, at, want, played, onsets, shift }
- * at: the step a wrong key came at; want: the keys that step wanted; onsets: [time] the first key of each step.
+ * Feeds one note event. result: { ok, clean, slips, at, want, played, onsets, shift }
+ * slips: [{ at, want, wrong }] the wrong keys and the step each came at; at / want / wrong: a strict miss (the
+ * step it came at, the keys that step wanted); onsets: [time] the first key of each step.
  */
 export function scaleStep(attempt, event) {
     if (attempt.result || event.type !== 'on') return attempt;
@@ -210,11 +220,14 @@ export function scaleStep(attempt, event) {
     }
     // a step's time is its first key (for the candidate furthest along)
     const onsets = cands.length && progress({ cands }).first ? [...attempt.onsets, event.time ?? 0] : attempt.onsets;
+    const slips = attempt.slips ?? [];
     if (!cands.length) {
-        return { ...attempt, played, result: { ok: false, clean: false, at: before.step, want: steps[before.step].map((m) => m + before.shift), wrong: event.midi, played, onsets, shift: before.shift } };
+        const want = steps[before.step].map((m) => m + before.shift);
+        if (attempt.strict) return { ...attempt, played, result: { ok: false, clean: false, slips, at: before.step, want, wrong: event.midi, played, onsets, shift: before.shift } };
+        return { ...attempt, played, slips: [...slips, { at: before.step, want, wrong: event.midi }] };
     }
     const done = cands.find((c) => c.step === steps.length);
-    if (done) return { ...attempt, cands, played, onsets, result: { ok: true, clean: true, played, onsets, shift: done.shift } };
+    if (done) return { ...attempt, cands, played, onsets, result: { ok: !roughRun(slips.length, steps.length), clean: !slips.length, slips, played, onsets, shift: done.shift } };
     return { ...attempt, cands, played, onsets };
 }
 
@@ -225,13 +238,24 @@ export function describeScaleMiss(r, prompt) {
     const want = r.want.map(name).join(' and ');
     return `${ordinal(r.at + 1)} ${unit} of ${prompt.steps.length} should be ${want}, not ${name(r.wrong)}`;
 }
+
+/** "2 slips: the 26th note (F, not E), the 30th (D, not C♯)"; one entry per step, the first wrong key there */
+export function describeSlips(slips, prompt) {
+    const name = (m) => prompt.names[((m % 12) + 12) % 12];
+    const unit = prompt.steps[0].length > 1 ? 'step' : 'note';
+    const seen = new Map();
+    for (const s of slips) if (!seen.has(s.at)) seen.set(s.at, s);
+    const list = [...seen.values()].slice(0, 4).map((s, i) => `the ${ordinal(s.at + 1)}${i ? '' : ` ${unit}`} (${s.want.map(name).join(' and ')}, not ${name(s.wrong)})`);
+    return `${slips.length} slip${slips.length > 1 ? 's' : ''}: ${list.join(', ')}${seen.size > 4 ? '…' : ''}`;
+}
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
-/** Marks after an attempt: the keys played right, the wrong one, and where the right one was. */
+/** Marks after an attempt: the keys played right, the wrong ones, and (after a strict miss) where the right one was. */
 export function scaleMarks(r) {
-    const marks = {};
-    for (const k of r.played) marks[k] = 'right';
-    if (!r.ok) { marks[r.wrong] = 'wrong'; for (const w of r.want) if (marks[w] !== 'right') marks[w] = 'missing'; }
+    const marks = {}, wrong = new Set((r.slips ?? []).map((s) => s.wrong));
+    if (r.wrong != null) wrong.add(r.wrong);
+    for (const k of r.played) marks[k] = wrong.has(k) ? 'wrong' : 'right';
+    if (r.wrong != null) for (const w of r.want) if (marks[w] !== 'right') marks[w] = 'missing';
     return marks;
 }
 
@@ -240,20 +264,35 @@ export function scaleMarks(r) {
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 /**
- * How even a clean run was, from the step onsets (ms).
- * @returns {{ perMinute: number, spread: number, worst: number, worstRatio: number }|null}
- *   perMinute: steps per minute at the median gap; spread: the median distance of a gap from the median, as a
- *   fraction of it; worst: the step after the gap furthest from the median; worstRatio: that gap over the median.
- *   null for fewer than 4 steps.
+ * How steady a clean run was, from the step onsets (ms). The beat is the median gap between notes; each note is
+ * measured against where a steady beat would put it after the note before (so one pause does not make every
+ * later note "late").
+ * @returns {{ perMinute: number, beat: number, devs: number[], typical: number, spread: number, worst: number, worstRatio: number }|null}
+ *   devs: per note from the 2nd, how early (< 0) or late (> 0) it came, in beats; typical: the median size of
+ *   those (spread is the same, kept for older callers); worst: the note after the gap furthest from the beat;
+ *   worstRatio: that gap over the beat. null for fewer than 4 steps.
  */
 export function evenness(onsets) {
     if (onsets.length < 4) return null;
     const gaps = onsets.slice(1).map((t, i) => t - onsets[i]);
     const mid = median(gaps);
     if (!(mid > 0)) return null;
+    const devs = gaps.map((g) => g / mid - 1);
     let worst = 0;
-    gaps.forEach((g, i) => { if (Math.abs(g - mid) > Math.abs(gaps[worst] - mid)) worst = i; });
-    return { perMinute: Math.round(60000 / mid), spread: median(gaps.map((g) => Math.abs(g - mid))) / mid, worst: worst + 1, worstRatio: gaps[worst] / mid };
+    devs.forEach((d, i) => { if (Math.abs(d) > Math.abs(devs[worst])) worst = i; });
+    const typical = median(devs.map(Math.abs));
+    return { perMinute: Math.round(60000 / mid), beat: mid, devs, typical, spread: typical, worst: worst + 1, worstRatio: gaps[worst] / mid };
+}
+
+/** "a fifth of a beat" */
+export function beatFraction(x) {
+    if (x <= 0.05) return 'a twentieth of a beat';
+    if (x <= 0.1) return 'a tenth of a beat';
+    if (x <= 0.2) return 'a fifth of a beat';
+    if (x <= 0.25) return 'a quarter of a beat';
+    if (x <= 0.34) return 'a third of a beat';
+    if (x <= 0.5) return 'half a beat';
+    return 'more than half a beat';
 }
 
 /** ", where the thumb passes under" when a hand crosses at step i, else '' */
@@ -268,13 +307,23 @@ function crossingAt(prompt, i) {
     return '';
 }
 
-/** "Even within ±6% at about 140 notes a minute; the longest gap was before the 8th note (F)" */
+/** How much off the beat counts as a stumble (a pause or a rush) worth naming. */
+export const STUMBLE = 0.45;
+
+/**
+ * "Steady at about 100 notes a minute: most notes came within a fifth of a beat of a steady pulse. One pause,
+ * before the 4th note (F), where the right-hand thumb passes under finger 3."
+ */
 export function describeEvenness(e, prompt) {
     if (!e) return '';
     const unit = prompt.steps[0].length > 1 ? 'steps' : 'notes';
-    const name = prompt.names[((prompt.steps[e.worst][prompt.steps[e.worst].length - 1] % 12) + 12) % 12];
-    const pct = Math.round(e.spread * 100);
-    const word = pct <= 5 ? 'Very even' : pct <= 12 ? 'Even' : pct <= 25 ? 'A little uneven' : 'Uneven';
-    const odd = Math.abs(e.worstRatio - 1) >= 0.35 ? `; the ${e.worstRatio > 1 ? 'longest' : 'shortest'} gap came before the ${ordinal(e.worst + 1)} ${unit.slice(0, -1)} (${name})${crossingAt(prompt, e.worst)}` : '';
-    return `${word}: gaps within ±${pct}% at about ${e.perMinute} ${unit} a minute${odd}`;
+    const name = (i) => prompt.names[((prompt.steps[i][prompt.steps[i].length - 1] % 12) + 12) % 12];
+    const word = e.typical <= 0.06 ? 'Very steady' : e.typical <= 0.12 ? 'Steady' : e.typical <= 0.25 ? 'A little uneven' : 'Uneven';
+    const head = `${word} at about ${e.perMinute} ${unit} a minute: most ${unit} came within ${beatFraction(e.typical)} of a steady pulse.`;
+    const stumbles = e.devs.map((d, i) => ({ d, i: i + 1 })).filter((x) => Math.abs(x.d) >= STUMBLE).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    if (!stumbles.length) return head;
+    const what = (x) => `${x.d > 0 ? 'a pause' : 'a rush'} before the ${ordinal(x.i + 1)} ${unit.slice(0, -1)} (${name(x.i)})${crossingAt(prompt, x.i)}`;
+    const list = stumbles.slice(0, 2).map(what);
+    const more = stumbles.length > 2 ? `, and ${stumbles.length - 2} more` : '';
+    return `${head} ${stumbles.length === 1 ? 'One stumble' : `${stumbles.length} stumbles`}: ${list.join('; ')}${more}.`;
 }

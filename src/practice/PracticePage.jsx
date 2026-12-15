@@ -472,6 +472,10 @@ export default function PracticePage() {
                         <input type="checkbox" checked={drill.sc.fingers !== false} onChange={(e) => setSc({ fingers: e.target.checked })} />
                         Fingering
                     </label>
+                    <label className="pr-check" title="Off: a wrong key is marked and counted, and the run waits for the right one. On: a wrong key ends the run and you start from the top">
+                        <input type="checkbox" checked={!!drill.sc.strict} onChange={(e) => setSc({ strict: e.target.checked })} />
+                        Start over after a wrong key
+                    </label>
                     <label>Hands
                         <select value={drill.sc.hands} onChange={(e) => setSc({ hands: e.target.value })}>
                             {Object.entries(HANDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}

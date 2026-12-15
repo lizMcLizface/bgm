@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, evenness, describeEvenness, liveCue, octavesFor } from './scales';
+import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, liveCue, octavesFor } from './scales';
 
 const names = (midis) => midis.map((m) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][m % 12]).join(' ');
 const C = { tonic: 0, scaleId: 'Major-1', octaves: 1, hands: 'right' };
-const play = (prompt, keys, gap = 250) => {
-    let a = startScaleAttempt(prompt.target), t = 0;
+const play = (prompt, keys, gap = 250, opts = { strict: true }) => {
+    let a = startScaleAttempt(prompt.target, opts), t = 0;
     for (const k of keys) { for (const m of [].concat(k)) a = scaleStep(a, { type: 'on', midi: m, time: t }); for (const m of [].concat(k)) a = scaleStep(a, { type: 'off', midi: m, time: t + 100 }); t += gap; }
     return a;
 };
@@ -63,6 +63,24 @@ describe('scale judge', () => {
         const early = [p.steps[0], [p.steps[1][0], p.steps[2][1]]];
         expect(play(p, early).result).toMatchObject({ ok: false, at: 1 });
     });
+    it('plays on through a slip: marked, counted, and the run waits for the right key', () => {
+        const p = makeScalePrompt(item, 3), keys = p.steps.map((s) => s[0]);
+        const loose = { strict: false };
+        // F♯ slips in before the G, then the run carries on
+        const slipped = [...keys.slice(0, 4), 66, ...keys.slice(4)];
+        const half = play(p, slipped.slice(0, 5), 250, loose);
+        expect(half.result).toBe(null);
+        expect(half.slips).toEqual([{ at: 4, want: [67], wrong: 66 }]);
+        const r = play(p, slipped, 250, loose).result;
+        expect(r).toMatchObject({ ok: true, clean: false });
+        expect(describeSlips(r.slips, p)).toBe('1 slip: the 5th note (G, not F♯)');
+        expect(scaleMarks(r)[66]).toBe('wrong');
+        expect(scaleMarks(r)[67]).toBe('right');
+        expect(play(p, keys, 250, loose).result).toMatchObject({ ok: true, clean: true });
+        // more than 15% of the steps slipped (and at least three): played, but counted as missed
+        const rough = keys.flatMap((k, i) => (i % 4 === 1 ? [k + 1, k] : [k]));
+        expect(play(p, rough, 250, loose).result).toMatchObject({ ok: false, clean: false });
+    });
 });
 
 describe('evenness', () => {
@@ -70,8 +88,11 @@ describe('evenness', () => {
         const p = makeScalePrompt({ ...C, pattern: 'scale' }, 0);
         const onsets = Array.from({ length: 15 }, (_, i) => i * 250 + (i >= 3 ? 120 : 0)); // a late F (the thumb under)
         const e = evenness(onsets);
-        expect(e).toMatchObject({ perMinute: 240, spread: 0, worst: 3 });
-        expect(describeEvenness(e, p)).toBe('Very even: gaps within ±0% at about 240 notes a minute; the longest gap came before the 4th note (F), where the right-hand thumb passes under finger 3');
+        expect(e).toMatchObject({ perMinute: 240, typical: 0, worst: 3 });
+        expect(e.devs[2]).toBeCloseTo(0.48);
+        expect(describeEvenness(e, p)).toBe('Very steady at about 240 notes a minute: most notes came within a twentieth of a beat of a steady pulse. One stumble: a pause before the 4th note (F), where the right-hand thumb passes under finger 3.');
+        const wobbly = Array.from({ length: 15 }, (_, i) => i * 250 + (i % 2 ? 60 : 0));
+        expect(describeEvenness(evenness(wobbly), p)).toMatch(/^A little uneven at about \d+ notes a minute: most notes came within (a fifth|a quarter|half) of a beat/);
         expect(evenness([0, 100])).toBe(null);
     });
 });

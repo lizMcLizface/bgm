@@ -230,7 +230,10 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                 </>}
             </div>}
             {best && <p className="pr-muted pr-best">Best here{timed ? ' in time' : ''}: {Math.round(best.best * 100)}% clean bars over {best.runs} run{best.runs > 1 ? 's' : ''}{best.fastestClean ? `, clean at ${Math.round(best.fastestClean * 100)}% tempo` : ''}</p>}
-            {settings.view !== 'roll' && <Score song={song} at={at} missed={missed} hands={hands} fingers={fingers} />}
+            {settings.view !== 'roll' && <>
+                {fingers && <p className="pr-muted pr-best">The small numbers over the treble notes and under the bass notes are fingers: 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger, on either hand. Worked out for this piece, so a printed edition may differ.</p>}
+                <Score song={song} at={at} missed={missed} hands={hands} fingers={fingers} />
+            </>}
         </div>
     );
 }
