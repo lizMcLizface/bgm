@@ -8,6 +8,7 @@
 
 import { scaleById, scaleSemitones } from '../app/theory';
 import { keyName, keyboardNames } from './chords';
+import { fingerSteps, crossings } from './fingering';
 
 // The scale reading of the ladder (section 2): lit keys, the scale in one octave, note names, the name only.
 export const SC_TIERS = [
@@ -31,7 +32,7 @@ export const HANDS = {
     both: 'Hands together, an octave apart',
     contrary: 'Contrary motion: the hands move apart and back',
 };
-export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', startTier: 0 };
+export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', startTier: 0, fingers: true };
 
 /**
  * Scale degrees of a pattern over `octaves` octaves (0 is the key note, 7 the octave above), up and back down,
@@ -109,9 +110,11 @@ export function scaleTitle(item) {
  * One item at one tier.
  * @returns {{ item, tier, steps: number[][], names: string[], scaleNotes: string[], cue: object, target: object }}
  */
-export function makeScalePrompt(item, tier) {
+export function makeScalePrompt(item, tier, { fingers: showFingers = true } = {}) {
     const t = SC_TIERS[Math.max(0, Math.min(SC_MAX, tier))];
     const steps = scaleSteps(item), names = keyboardNames(item.tonic, item.scaleId);
+    // worked out for this key, mode, pattern and hand (fingering.js); patterns keep to the plain scale's fingers
+    const fingering = fingerSteps(steps, item.hands, item.hands === 'contrary' ? 1 : item.octaves, item.pattern === 'scale' ? null : scaleSteps({ ...item, pattern: 'scale' }));
     const semis = scaleSemitones(scaleById(item.scaleId).intervals), start = startKeys(item.tonic);
     const scaleNotes = semis.map((s) => names[(item.tonic + s) % 12]);
     const range = `${item.octaves} octave${item.octaves > 1 ? 's' : ''} up and down`;
@@ -122,8 +125,46 @@ export function makeScalePrompt(item, tier) {
         const from = item.hands === 'left' ? start.left : start.right;
         cue.outline = semis.map((s) => from + s);
         cue.root = steps[0];
+        // each lit key's finger, as the run first reaches it
+        if (showFingers) for (const [m, f] of keyFingers(steps, fingering)) if (cue.outline.includes(m) || cue.root.includes(m)) cue.fingers[m] ??= String(f);
     } else if (t.id === 'names') cue.text = `${scaleNotes.join(' ')} · ${cue.text}`;
-    return { item, tier: t === SC_TIERS[0] ? 0 : SC_TIERS.indexOf(t), steps, names, scaleNotes, cue, target: { steps, anyOctave: t.id !== 'keys' } };
+    return { item, tier: SC_TIERS.indexOf(t), steps, names, scaleNotes, fingering, showFingers, cue, target: { steps, anyOctave: t.id !== 'keys' } };
+}
+
+/** [key, finger] for each key of the run, the finger it first gets (both hands). */
+function keyFingers(steps, fingering) {
+    const out = new Map();
+    steps.forEach((st, i) => {
+        const hands = st.length > 1 ? ['left', 'right'] : [fingering.right ? 'right' : 'left'];
+        st.forEach((m, k) => { if (!out.has(m)) out.set(m, fingering[hands[k]][i]); });
+    });
+    return out;
+}
+
+/** The fingers of step i: { key: finger } for each hand that plays it. */
+export function stepFingers(prompt, i) {
+    const st = prompt.steps[i], out = {};
+    if (!st) return out;
+    const hands = st.length > 1 ? ['left', 'right'] : [prompt.fingering.right ? 'right' : 'left'];
+    st.forEach((m, k) => { out[m] = String(prompt.fingering[hands[k]][i]); });
+    return out;
+}
+
+/**
+ * The fingering written out, per hand: each finger with where the hand crosses marked. For a run that comes back
+ * the same way only the way there is listed (the way back mirrors it).
+ * @returns {{ hand: string, fingers: { f: number, cross: boolean, i: number }[], mirrored: boolean }[]}
+ */
+export function fingeringLine(prompt, { whole = false } = {}) {
+    const n = prompt.steps.length;
+    const mirrored = !whole && prompt.steps.every((st, i) => st.join() === prompt.steps[n - 1 - i].join()) && ['scale', 'arpeggio'].includes(prompt.item.pattern);
+    const len = mirrored ? (n + 1) / 2 : n;
+    return Object.entries(prompt.fingering).map(([hand, f]) => {
+        const k = hand === 'left' && prompt.steps[0].length > 1 ? 0 : prompt.steps[0].length - 1;
+        const midis = prompt.steps.map((st) => st[hand === 'left' ? 0 : k]);
+        const cross = new Set(crossings(f, midis, hand));
+        return { hand, mirrored, fingers: f.slice(0, len).map((x, i) => ({ f: x, cross: cross.has(i), i })) };
+    });
 }
 
 /** The keys the lit-keys tier shows mid-run: the next step bright, the rest of the run outlined. */
@@ -132,7 +173,7 @@ export function liveCue(prompt, attempt) {
     const at = attempt?.result ? prompt.steps.length : attempt ? progress(attempt).step : 0;
     const next = prompt.steps[at] ?? [];
     const rest = [...new Set(prompt.steps.slice(at + 1).flat())].filter((m) => !next.includes(m));
-    return { ...prompt.cue, exact: next, outline: rest, root: at === 0 ? next : [] };
+    return { ...prompt.cue, exact: next, outline: rest, root: at === 0 ? next : [], fingers: prompt.showFingers ? stepFingers(prompt, at) : {} };
 }
 
 // ---- judge -----------------------------------------------------------------------------------------------
@@ -215,6 +256,18 @@ export function evenness(onsets) {
     return { perMinute: Math.round(60000 / mid), spread: median(gaps.map((g) => Math.abs(g - mid))) / mid, worst: worst + 1, worstRatio: gaps[worst] / mid };
 }
 
+/** ", where the thumb passes under" when a hand crosses at step i, else '' */
+function crossingAt(prompt, i) {
+    if (!prompt.fingering) return '';
+    for (const line of fingeringLine(prompt, { whole: true })) {
+        if (!line.fingers[i]?.cross) continue;
+        const f = line.fingers[i].f, before = line.fingers[i - 1].f;
+        const hand = `${line.hand}-hand`;
+        return f === 1 ? `, where the ${hand} thumb passes under finger ${before}` : `, where finger ${f} of the ${hand} crosses over the thumb`;
+    }
+    return '';
+}
+
 /** "Even within ±6% at about 140 notes a minute; the longest gap was before the 8th note (F)" */
 export function describeEvenness(e, prompt) {
     if (!e) return '';
@@ -222,6 +275,6 @@ export function describeEvenness(e, prompt) {
     const name = prompt.names[((prompt.steps[e.worst][prompt.steps[e.worst].length - 1] % 12) + 12) % 12];
     const pct = Math.round(e.spread * 100);
     const word = pct <= 5 ? 'Very even' : pct <= 12 ? 'Even' : pct <= 25 ? 'A little uneven' : 'Uneven';
-    const odd = Math.abs(e.worstRatio - 1) >= 0.35 ? `; the ${e.worstRatio > 1 ? 'longest' : 'shortest'} gap came before the ${ordinal(e.worst + 1)} ${unit.slice(0, -1)} (${name})` : '';
+    const odd = Math.abs(e.worstRatio - 1) >= 0.35 ? `; the ${e.worstRatio > 1 ? 'longest' : 'shortest'} gap came before the ${ordinal(e.worst + 1)} ${unit.slice(0, -1)} (${name})${crossingAt(prompt, e.worst)}` : '';
     return `${word}: gaps within ±${pct}% at about ${e.perMinute} ${unit} a minute${odd}`;
 }

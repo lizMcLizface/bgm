@@ -3,7 +3,7 @@
 // reports how even it was. The keyboard's cue and marks go up to the page through onCue.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SC_TIERS, SC_MAX, PATTERNS, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, describeScaleMiss, scaleMarks, evenness, describeEvenness } from './scales';
+import { SC_TIERS, SC_MAX, PATTERNS, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, describeScaleMiss, scaleMarks, evenness, describeEvenness, fingeringLine } from './scales';
 import { FIFTHS, keyName } from './chords';
 import { nextItem, newRecord, shownTier } from './mastery';
 
@@ -18,6 +18,24 @@ import { nextItem, newRecord, shownTier } from './mastery';
  * @param {object} props.stream
  * @param {(cue: object) => void} props.onCue
  */
+/** The fingering written out per hand, the crossings marked, the finger due next highlighted. */
+function Fingering({ prompt, at }) {
+    const n = prompt.steps.length;
+    return (
+        <div className="pr-fingering" title="Fingers: 1 is the thumb, 5 the little finger. ⤻ marks where the hand crosses: the thumb passing under, or a finger crossing over it. Worked out for this key, pattern and hand">
+            {fingeringLine(prompt).map((line) => (
+                <div key={line.hand}>
+                    <span className="pr-hand">{line.hand === 'right' ? 'RH' : 'LH'}</span>
+                    {line.fingers.map((x) => (
+                        <span key={x.i} className={`${x.cross ? 'cross' : ''}${x.i === at || (line.mirrored && n - 1 - x.i === at) ? ' now' : ''}`}>{x.f}</span>
+                    ))}
+                    {line.mirrored && <em>and the same coming back</em>}
+                </div>
+            ))}
+        </div>
+    );
+}
+
 export default function ScaleDrill({ settings, tonic, scaleId, order, records, onAnswer, stream, onCue }) {
     const tonics = useMemo(() => (tonic === 'all' ? FIFTHS : [tonic]), [tonic]);
     const items = useMemo(() => scaleItems(settings, { tonics, scaleId }), [settings, tonics, scaleId]);
@@ -29,7 +47,7 @@ export default function ScaleDrill({ settings, tonic, scaleId, order, records, o
     const [feedback, setFeedback] = useState(null); // { result, prompt, change, even }
     const [last, setLast] = useState(null); // the previous clean run's report, shown on the next card
     const live = useRef({});
-    const prompt = useMemo(() => (current ? makeScalePrompt(current.item, shownTier(views[current.item.id], current.hints)) : null), [current, views]);
+    const prompt = useMemo(() => (current ? makeScalePrompt(current.item, shownTier(views[current.item.id], current.hints), { fingers: settings.fingers !== false }) : null), [current, views, settings.fingers]);
     live.current = { current, attempt, feedback, prompt, items, views, order };
 
     const ask = useCallback((lastId = null) => {
@@ -91,6 +109,7 @@ export default function ScaleDrill({ settings, tonic, scaleId, order, records, o
                 <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
                 <div className="pr-sub">{showing.cue.text}</div>
                 {!result?.ok && <div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>}
+                {settings.fingers !== false && <Fingering prompt={showing} at={result ? -1 : done} />}
                 {!result && <div className="pr-help">{attempt ? `${done} of ${showing.steps.length}` : showing.cue.help}</div>}
                 {result && <div className="pr-result">
                     <strong>{result.ok ? 'Right' : 'Not quite'}</strong>

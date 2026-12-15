@@ -246,3 +246,13 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 /* scale drill grid: pattern names are wider than interval labels */
 .pr-card.scales .pr-cell { min-width: 92px; }
 .pr-rowkey.wide { min-width: 28px; }
+
+/* scale fingering line */
+.pr-fingering { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
+.pr-fingering > div { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.pr-fingering span { min-width: 22px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line); font-size: 14px; }
+.pr-fingering span.cross { position: relative; margin-left: 11px; }
+.pr-fingering span.cross::before { content: '⤻'; position: absolute; left: -12px; font-size: 11px; color: #e8b04a; }
+.pr-fingering span.now { background: #3a2f1c; border-color: #e8b04a; color: #fff; }
+.pr-fingering .pr-hand { background: none; border: none; color: var(--muted); font-size: 12px; min-width: 26px; }
+.pr-fingering em { color: var(--muted); font-size: 12px; margin-left: 6px; }

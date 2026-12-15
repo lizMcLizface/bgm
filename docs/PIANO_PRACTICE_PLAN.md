@@ -174,8 +174,23 @@ Past lit keys a run is accepted in any octave (the judge follows every octave sh
 but one out); the two notes of a two-hand step may come in either order. The first wrong key ends the run
 ("3rd note of 15 should be E, not D♯") and the next key starts it again. A clean run reports evenness from
 the step onsets: the median spread of the gaps, notes a minute, and the longest or shortest gap if it is a
-third off (the thumb-under hiccup), a first piece of phase 2. Not yet: scale fingerings, tempo targets,
-sessions that draw on scales, scales in the metronome mode.
+third off (the thumb-under hiccup), a first piece of phase 2. Not yet: tempo targets, sessions that draw on
+scales, scales in the metronome mode.
+
+**Fingering, worked out (2026-12-15).** `fingering.js` fingers any run for either hand, so every key, mode
+and pattern gets one, not just the scales in a book (user: "dynamic" fingerings). Costs after Parncutt et al.
+(1997): a relaxed span per finger pair, the thumb passing under 3 or 4 (dearer under 2, easiest over a half
+step), no thumb on black keys, 5 kept for the outer end. Scales and arpeggios are fingered as an octave cycle
+(every assignment of fingers 1-4 to the octave tried, the move into the next octave counted, ties to the thumb
+on the key note), so the pattern repeats each octave; at the turn the cheapest finger beyond the neighbour
+takes the note (5 on top of C major, 4 on top of F). This reproduces the standard fingering of all 24 major
+scales (both hands, one and two octaves); harmonic minor, modes and contrary motion come out the usual way too.
+Other patterns (thirds, groups) are fingered note by note (Viterbi), keeping each key's scale finger where they
+can and charging for moving the hand. Shown as a line per hand in the card (crossings marked, the next finger
+highlighted), on the next key at the lit-keys tier and on the octave's keys at the next tier; a setting hides
+it. A clean run's hiccup is tied to the crossing it falls on ("where the right-hand thumb passes under finger
+3"). Weak spots: thirds in flat keys can start with the thumb on a black key; the left-hand C arpeggio comes out
+5-3-2-1, not the more usual 5-4-2-1.
 
 ### Phase 2: Time and touch (M-L)
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, describeScaleMiss, evenness, describeEvenness, liveCue, octavesFor } from './scales';
+import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, evenness, describeEvenness, liveCue, octavesFor } from './scales';
 
 const names = (midis) => midis.map((m) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][m % 12]).join(' ');
 const C = { tonic: 0, scaleId: 'Major-1', octaves: 1, hands: 'right' };
@@ -71,7 +71,22 @@ describe('evenness', () => {
         const onsets = Array.from({ length: 15 }, (_, i) => i * 250 + (i >= 3 ? 120 : 0)); // a late F (the thumb under)
         const e = evenness(onsets);
         expect(e).toMatchObject({ perMinute: 240, spread: 0, worst: 3 });
-        expect(describeEvenness(e, p)).toBe('Very even: gaps within ±0% at about 240 notes a minute; the longest gap came before the 4th note (F)');
+        expect(describeEvenness(e, p)).toBe('Very even: gaps within ±0% at about 240 notes a minute; the longest gap came before the 4th note (F), where the right-hand thumb passes under finger 3');
         expect(evenness([0, 100])).toBe(null);
+    });
+});
+
+describe('scale fingering', () => {
+    it('writes the fingering out, marks the crossings, and lights the next finger', () => {
+        const p = makeScalePrompt({ ...C, pattern: 'scale' }, 0);
+        const [line] = fingeringLine(p);
+        expect(line).toMatchObject({ hand: 'right', mirrored: true });
+        expect(line.fingers.map((x) => `${x.cross ? '^' : ''}${x.f}`).join(' ')).toBe('1 2 3 ^1 2 3 4 5');
+        expect(stepFingers(p, 3)).toEqual({ 65: '1' });
+        const both = makeScalePrompt({ ...C, pattern: 'scale', hands: 'both' }, 0);
+        expect(stepFingers(both, 0)).toEqual({ 48: '5', 60: '1' });
+        // the scale in one octave shows each key's finger
+        expect(makeScalePrompt({ ...C, pattern: 'scale' }, 1).cue.fingers).toMatchObject({ 60: '1', 64: '3', 65: '1', 71: '4' });
+        expect(makeScalePrompt({ ...C, pattern: 'scale' }, 1, { fingers: false }).cue.fingers).toEqual({});
     });
 });

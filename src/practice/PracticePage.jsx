@@ -455,6 +455,10 @@ export default function PracticePage() {
                             <option value={1}>1 octave</option><option value={2}>2 octaves</option>
                         </select>
                     </label>
+                    <label className="pr-check" title="Fingers worked out for each key, pattern and hand: written in the card and shown on the keys">
+                        <input type="checkbox" checked={drill.sc.fingers !== false} onChange={(e) => setSc({ fingers: e.target.checked })} />
+                        Fingering
+                    </label>
                     <label>Hands
                         <select value={drill.sc.hands} onChange={(e) => setSc({ hands: e.target.value })}>
                             {Object.entries(HANDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
