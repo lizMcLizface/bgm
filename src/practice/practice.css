@@ -242,3 +242,7 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-delay-table td { padding: 4px 12px 4px 0; }
 .pr-delay-table input { width: 70px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: inherit; padding: 4px 6px; font: inherit; }
 .pr-muted { color: var(--muted); font-size: 13px; }
+
+/* scale drill grid: pattern names are wider than interval labels */
+.pr-card.scales .pr-cell { min-width: 92px; }
+.pr-rowkey.wide { min-width: 28px; }

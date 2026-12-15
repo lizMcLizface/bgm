@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest';
+import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, describeScaleMiss, evenness, describeEvenness, liveCue, octavesFor } from './scales';
+
+const names = (midis) => midis.map((m) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][m % 12]).join(' ');
+const C = { tonic: 0, scaleId: 'Major-1', octaves: 1, hands: 'right' };
+const play = (prompt, keys, gap = 250) => {
+    let a = startScaleAttempt(prompt.target), t = 0;
+    for (const k of keys) { for (const m of [].concat(k)) a = scaleStep(a, { type: 'on', midi: m, time: t }); for (const m of [].concat(k)) a = scaleStep(a, { type: 'off', midi: m, time: t + 100 }); t += gap; }
+    return a;
+};
+
+describe('scale patterns', () => {
+    it('runs up and down, in thirds, in groups and as an arpeggio', () => {
+        expect(names(scaleSteps({ ...C, pattern: 'scale' }).flat())).toBe('C D E F G A B C B A G F E D C');
+        expect(names(scaleSteps({ ...C, pattern: 'thirds' }).flat())).toBe('C E D F E G F A G B A C A B G A F G E F D E C');
+        expect(names(scaleSteps({ ...C, pattern: 'groups3' }).flat())).toBe('C D E D E F E F G F G A G A B A B C B A B A G A G F G F E F E D E D C');
+        expect(names(scaleSteps({ ...C, pattern: 'arpeggio', octaves: 2 }).flat())).toBe('C E G C E G C G E C G E C');
+        expect(patternDegrees('scale', 2)).toHaveLength(29);
+    });
+    it('puts the hands an octave apart, or mirrors them in contrary motion', () => {
+        const both = scaleSteps({ ...C, pattern: 'scale', hands: 'both' });
+        expect(both[1]).toEqual([50, 62]);
+        const contrary = scaleSteps({ ...C, pattern: 'scale', hands: 'contrary', octaves: 2 });
+        expect(contrary).toHaveLength(15); // one octave
+        expect(contrary[1]).toEqual([47, 62]); // B below the left C, D above the right C
+        expect(contrary[7]).toEqual([36, 72]);
+        expect(octavesFor({ hands: 'contrary', octaves: 2 })).toBe(1);
+    });
+    it('spells a flat key and makes one item per pattern and key', () => {
+        const p = makeScalePrompt({ ...C, tonic: 5, pattern: 'scale' }, 2);
+        expect(p.scaleNotes.join(' ')).toBe('F G A B♭ C D E');
+        const items = scaleItems({ patterns: ['scale', 'thirds'], octaves: 2, hands: 'right' }, { tonics: [0, 7], scaleId: 'Major-1' });
+        expect(items.map((i) => i.id)).toEqual(['sc|Major-1|0|scale|2|right', 'sc|Major-1|0|thirds|2|right', 'sc|Major-1|7|scale|2|right', 'sc|Major-1|7|thirds|2|right']);
+    });
+});
+
+describe('scale judge', () => {
+    const item = { ...C, pattern: 'scale' };
+    it('passes the run as written at the lit-keys tier, and lights the next key', () => {
+        const p = makeScalePrompt(item, 0);
+        const a = play(p, p.steps);
+        expect(a.result).toMatchObject({ ok: true, shift: 0 });
+        expect(a.result.onsets).toHaveLength(15);
+        const half = play(p, p.steps.slice(0, 3));
+        expect(liveCue(p, half).exact).toEqual([65]);
+        // an octave up is wrong when the keys are lit
+        expect(play(p, p.steps.map((s) => s.map((m) => m + 12))).result.ok).toBe(false);
+    });
+    it('takes any octave past the lit keys, and names the first wrong note', () => {
+        const p = makeScalePrompt(item, 3);
+        expect(play(p, p.steps.map((s) => s.map((m) => m - 12))).result).toMatchObject({ ok: true, shift: -12 });
+        const keys = p.steps.map((s) => s[0]);
+        keys[4] = 66; // F♯ instead of G
+        const miss = play(p, keys).result;
+        expect(miss).toMatchObject({ ok: false, at: 4, want: [67], wrong: 66 });
+        expect(describeScaleMiss(miss, p)).toBe('5th note of 15 should be G, not F♯');
+    });
+    it('takes the two hands of a step in either order, and fails a key from the wrong step', () => {
+        const p = makeScalePrompt({ ...item, hands: 'both' }, 1);
+        const swapped = p.steps.map((s) => [...s].reverse());
+        expect(play(p, swapped).result.ok).toBe(true);
+        expect(play(p, swapped).result.onsets).toHaveLength(15);
+        const early = [p.steps[0], [p.steps[1][0], p.steps[2][1]]];
+        expect(play(p, early).result).toMatchObject({ ok: false, at: 1 });
+    });
+});
+
+describe('evenness', () => {
+    it('measures the spread of the gaps and finds the hiccup', () => {
+        const p = makeScalePrompt({ ...C, pattern: 'scale' }, 0);
+        const onsets = Array.from({ length: 15 }, (_, i) => i * 250 + (i >= 3 ? 120 : 0)); // a late F (the thumb under)
+        const e = evenness(onsets);
+        expect(e).toMatchObject({ perMinute: 240, spread: 0, worst: 3 });
+        expect(describeEvenness(e, p)).toBe('Very even: gaps within ±0% at about 240 notes a minute; the longest gap came before the 4th note (F)');
+        expect(evenness([0, 100])).toBe(null);
+    });
+});

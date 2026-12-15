@@ -165,6 +165,18 @@ with numerals measured against the major scale on the same tonic (♭III in Dori
 
 Done when scales and arpeggios in all keys can be run in wait mode with tiers and stored progress.
 
+**Built 2026-12-15** (Practise: Scales). `scales.js`: patterns up and down, in thirds, groups of 3 and 4, and
+the key-chord arpeggio, over 1 or 2 octaves, in any mode of the drill families; right hand, left hand, both an
+octave apart, or contrary motion (mirrored by scale degree, kept to one octave so both hands stay on the
+keyboard). An item is one pattern in one key (`sc|Major-1|2|thirds|1|right`), one key or all twelve. Ladder:
+lit keys (the next key bright, the rest of the run outlined), the scale in one octave, note names, name only.
+Past lit keys a run is accepted in any octave (the judge follows every octave shift until the keys rule all
+but one out); the two notes of a two-hand step may come in either order. The first wrong key ends the run
+("3rd note of 15 should be E, not D♯") and the next key starts it again. A clean run reports evenness from
+the step onsets: the median spread of the gaps, notes a minute, and the longest or shortest gap if it is a
+third off (the thumb-under hiccup), a first piece of phase 2. Not yet: scale fingerings, tempo targets,
+sessions that draw on scales, scales in the metronome mode.
+
 ### Phase 2: Time and touch (M-L)
 
 - **Timed mode** in the judge: windows in beats, early or late offsets, misses.
