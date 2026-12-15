@@ -38,6 +38,7 @@ export default function SynthsHome(){
    <p>Play with a MIDI keyboard, computer keys or touch. Explore vintage models, our own synth engines and drum machines. Choose a preset bank to share a program link or download its YAML settings.</p>
   </header>
   <a className="home-rack" href={BASE+'synths/ensemble/'}><b>Ensemble ↗</b><span>Hear the synths in context. Choose a progression, swap the players, and shape every part.</span></a>
+  <a className="home-rack" href={BASE+'synths/modular/'}><b>System 55 modular ↗</b><span>A patchable modular synth on the Behringer System 55: oscillators, the ladder filter, envelopes and the 960 sequencer, wired with cables.</span></a>
   <a className="home-rack" href={BASE+'synths/effects/'}><b>Effects workbench ↗</b><span>Play DI-Poly through the rack on a movable desk, or control an open synth's effects remotely.</span></a>
   <nav className="home-categories" aria-label="Synth categories">{CATEGORIES.map(c=><a key={c.id} href={'#'+c.id}>{c.name}<small>{c.ids.length}</small></a>)}</nav>
   {CATEGORIES.map(category=><section key={category.id} className="home-category" id={category.id} aria-labelledby={category.id+'-title'}>
