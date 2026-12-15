@@ -54,6 +54,8 @@ import {tuning} from '../tuning';
 import {createContinuous,appendProgression,trimProgressions} from './continuous';
 import {prepareGeneratorChange,publishGeneratorChange,liveGeneratorKeys} from './generatorChange';
 import {encodeSetup,decodeSetup,setupFileName,MAX_BYTES} from './setupFile';
+import {SONGS} from './songs';
+import {chainUnits,maskFromUnits} from '../effects/order';
 import '../drums/drums.css';
 import './all.css';
 
@@ -255,6 +257,33 @@ function AllWorkbench(){
    setProgression(0);setArrOffset(0);setCol(0);setPlacedId(null);setDeleteStack(null);setFocusChord(null);setArrangement(false);setScreenPage('seq');playheadRef.current=0;repeatRef.current=null;
    setSounds({...host.current.loaded});setWins({});setStarted(true);setHostVersion(v=>v+1);setStatus(link.scene?`Opened ${next.name}`:'Opened front-page settings');
   }catch(error){h?.dispose();console.error(error);setStatus(`Could not open link: ${error.message}`);}
+  finally{sceneLoading.current=false;setBusy(false);}
+ }
+ // a written song (songs/): its scene's generator as the orchestra, a voice and a space per sequencer, the mixer's levels, and the song's own project, played through once as a song chain
+ async function openSong(id){
+  const song=SONGS.find(s=>s.id===id);
+  if(!song||sceneLoading.current||!host.current)return;
+  const old=host.current,next=SCENES.find(s=>s.name===song.scene);let h;
+  sceneLoading.current=true;setBusy(true);setStatus(`Loading ${song.name}…`);
+  try{
+   if(!next)throw new Error(`Scene ${song.scene} not found`);
+   h=createHost(next,{});await h.applySceneVoices(next);await h.setupMixer();
+   for(const {role} of SEQUENCERS)if(song.sounds[role])await h.setSound(role,song.sounds[role]);
+   for(const [role,space] of Object.entries(song.space??{}))await h.editMixer(role,space);
+   // effects in a voice's own rack: its units joined to the chain, with their settings
+   for(const [role,{units=[],values}] of Object.entries(song.racks??{}))await h.editRack(role,{...values,'master.chain':maskFromUnits([...new Set([...chainUnits(h.rackValues(role)['master.chain']),...units])])});
+   if(host.current!==old)throw new Error('The current setup changed while the song was loading.');
+   takeHostMutes(h);
+   const project=song.build();
+   stop();setStarted(false);old.dispose();host.current=h;h=null;
+   stream.current=null;pendingGenerator.current=null;projectRef.current=project;progressionRef.current=0;playheadRef.current=0;repeatRef.current=null;
+   setCustomScene(null);setSceneName(next.name);setContinuous(false);setLoop('song');setProject(project);setBpm(song.bpm);selectDefaultSequencer(project);setMutes({});setSolos({});
+   setProgression(0);setArrOffset(0);setCol(0);setPlacedId(null);setDeleteStack(null);setFocusChord(null);setEditSelection([]);setArrangement(false);setScreenPage('seq');
+   const desk=deskRef.current.snapshot();
+   deskRef.current.restore({...desk,strips:Object.fromEntries(Object.entries(desk.strips).map(([strip,values])=>[strip,{...values,...song.mix?.[strip]}]))});
+   setSounds({...host.current.loaded});setWins({});setStarted(true);setHostVersion(v=>v+1);setVoiceVersion(v=>v+1);
+   setStatus(`${song.name} · ${song.genre} · ${project.progressions.length} sections, ${Math.round(project.bars*4*60/song.bpm)} s`);
+  }catch(error){h?.dispose();console.error(error);setStatus(`Could not load ${song.name}: ${error.message}`);if(host.current===old)setStarted(true);}
   finally{sceneLoading.current=false;setBusy(false);}
  }
  function saveSetupFile(){
@@ -962,6 +991,7 @@ function AllWorkbench(){
    <h1><span className="brand">All</span><small>sequencers and sound generators</small></h1>
    <label className="bar-scene">Scene <select value={sceneName} disabled={busy} onChange={e=>chooseScene(e.target.value)}>{!sceneList.includes(scene)&&<option value={scene.name}>{scene.name}</option>}{SCENE_CATEGORIES.map(c=><optgroup key={c.id} label={c.label}>{sceneList.filter(s=>s.category===c.id).map(s=><option key={s.name} value={s.name}>{s.name}</option>)}</optgroup>)}</select></label>
    <span className="patch-name" title={status}>{status}</span>
+   <label className="bar-scene">Song <select aria-label="Written songs" value="" disabled={!started||busy} onChange={e=>openSong(e.target.value)}><option value="" disabled>Open a song…</option>{SONGS.map(s=><option key={s.id} value={s.id}>{s.name} ({s.genre})</option>)}</select></label>
    <button type="button" disabled={!started||busy} onClick={saveSetupFile}>Save setup</button>
    <button type="button" disabled={!started||busy} onClick={()=>setupInput.current?.click()}>Open setup…</button>
    <input ref={setupInput} type="file" accept=".json,application/json" hidden onChange={openSetupFile}/>
