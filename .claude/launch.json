@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "bgm-http", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5191", "--strictPort"], "port": 5191 },
+    { "name": "bgm-https", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5192", "--strictPort", "--host"], "env": { "DEV_HTTPS": "1" }, "port": 5192, "url": "https://localhost:5192" }
+  ]
+}
