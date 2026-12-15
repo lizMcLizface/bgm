@@ -2,6 +2,8 @@ import {POLY} from '../diy/patches';
 import {RACK_PARAMS} from './params';
 import {cleanEffectsState,drySourceValues,createEffectsObjects,encodeEffectsSetup,decodeEffectsSetup} from './deskState';
 import {cleanDeskRack} from './deskState';
+import {parallelPreset} from './parallelModel';
+import {validateGraph,graphFromParallel,graphFromSerial,addNode,addEdge,edgeKey} from './patchGraph';
 
 it('keeps reference patches dry without losing source edits or desk effects',()=>{
  const state=cleanEffectsState({patch:{name:'Edited',values:{...POLY.presets[0].values,'layers.0.cutoff':1234,'inserts.chorus':.8,'effects.reverb':.6,'global.chorus':.7}},rack:{'inserts.chorus':.45,'effects.reverb':.4}});
@@ -34,7 +36,29 @@ it('imports version-one files compatibly and rejects broken instance graphs atom
  for(const damage of [d=>delete d.instances,d=>d.instances.chain.push('missing'),d=>d.instances.instances[0].id='duplicate',d=>d.instances.instances.find(i=>i.kind==='boost').params.gain=25]){const bad=structuredClone(data);damage(bad);expect(()=>decodeEffectsSetup(JSON.stringify(bad))).toThrow('processor chain');}store.dispose();
 });
 it('migrates combined-scope desks and rejects invalid monitor settings before import',()=>{
- const state=cleanEffectsState(),store=createEffectsObjects(state),data=JSON.parse(encodeEffectsSetup(state,store.snapshot()));expect(data.version).toBe(4);
+ const state=cleanEffectsState(),store=createEffectsObjects(state),data=JSON.parse(encodeEffectsSetup(state,store.snapshot()));expect(data.version).toBe(5);
  const old={...data,version:2,panels:{...data.panels,scope:false}};delete old.monitors;delete old.panels.spectrum;old.workbench.objects=old.workbench.objects.filter(o=>o.binding!=='spectrum');const migrated=decodeEffectsSetup(JSON.stringify(old));expect(migrated.panels.spectrum).toBe(false);expect(migrated.monitors.scope.paused).toBe(false);store.restore(migrated.workbench);expect(store.snapshot().objects.some(o=>o.binding==='spectrum')).toBe(true);
  for(const damage of [d=>delete d.monitors,d=>d.monitors.spectrum.size=99,d=>d.monitors.scope.level=null,d=>d.monitors.scope.paused='false',d=>d.panels.spectrum='yes']){const bad=structuredClone(data);damage(bad);expect(()=>decodeEffectsSetup(JSON.stringify(bad))).toThrow('monitor settings');}store.dispose();
+});
+
+describe('setup files carry the routing graph (version 5)',()=>{
+ const make=raw=>{const state=cleanEffectsState(raw),store=createEffectsObjects(state);return {state,data:JSON.parse(encodeEffectsSetup(state,store.snapshot()))};};
+ it('derives the graph from the parallel preset or the serial rack, and keeps a stored valid one',()=>{
+  const {state}=make({parallel:parallelPreset()});expect(validateGraph(state.graph)).toEqual([]);expect(state.graph).toEqual(graphFromParallel(state.parallel));
+  const serial=cleanEffectsState({});expect(serial.graph.nodes.some(n=>n.id==='strip.dry')).toBe(false);expect(serial.graph.edges.map(edgeKey)).toEqual(graphFromSerial(serial.rack,serial.instances).edges.map(edgeKey));
+  const custom=addNode(addEdge(state.graph,'wet.chorus','strip.spare4').graph,'eq').graph,again=cleanEffectsState({parallel:state.parallel,graph:custom});expect(again.graph).toEqual(custom);
+  expect(cleanEffectsState({parallel:state.parallel,graph:{version:1,nodes:[],edges:[]}}).graph).toEqual(state.graph);
+ });
+ it('round-trips a custom graph through a version-5 file and refuses a damaged one',()=>{
+  const base=make({parallel:parallelPreset()}).state,custom=addEdge(addNode(base.graph,'delay').graph,'wet.chorus','strip.spare4').graph,{data}=make({parallel:base.parallel,graph:custom});
+  expect(data.version).toBe(5);expect(data.graph).toEqual(custom);expect(decodeEffectsSetup(JSON.stringify(data)).graph).toEqual(custom);
+  const bad=structuredClone(data);bad.graph.edges.push({from:{node:'ghost',port:'audio.out'},to:{node:'strip.dry',port:'audio.in'}});expect(()=>decodeEffectsSetup(JSON.stringify(bad))).toThrow('routing graph');
+  const missing=structuredClone(data);delete missing.graph;expect(()=>decodeEffectsSetup(JSON.stringify(missing))).toThrow('routing graph');
+ });
+ it('loads version 1-4 files through the converters and ignores a graph they should not have',()=>{
+  const {data}=make({parallel:parallelPreset()});
+  for(const version of [4]){const old={...data,version};delete old.graph;const got=decodeEffectsSetup(JSON.stringify(old));expect(got.graph).toEqual(graphFromParallel(old.parallel));}
+  const old={...data,version:4,graph:{version:1,nodes:[],edges:[]}};expect(decodeEffectsSetup(JSON.stringify(old)).graph).toEqual(graphFromParallel(data.parallel));
+  const serial=make({}).data;for(const version of [1,2,3]){const o={...serial,version};delete o.graph;if(version<4)delete o.parallel;if(version<3)delete o.monitors;if(version<2)delete o.instances;const got=decodeEffectsSetup(JSON.stringify(o));expect(got.graph.edges.map(edgeKey)).toEqual(graphFromSerial(got.rack,got.instances).edges.map(edgeKey));}
+ });
 });

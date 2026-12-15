@@ -2,6 +2,7 @@ import React from 'react';
 import useFloating from '../ui/useFloating';
 import {VoicePanel} from '../ui/VoicePanel';
 import RackCompact from '../effects/RackCompact';
+import '../effects/effectsDesk.css';
 import LabPanels from '../diy/LabPanels';
 import {PianoRig,PianoTuning,DEFAULTS as PIANO_DEFAULTS,categoryOf} from '../piano/PianoPage';
 import {IowaRig} from '../iowa/IowaPage';
@@ -63,7 +64,7 @@ export function VoiceWindow({role,index,host,showSynth,fx,tuning,onChoose,onEdit
  const sound=host.soundOf(role),entry=host.nativeOf(role);
  const tools=<button type="button" onClick={()=>host.g.roles[role].instrument.flushTails?.()}>Clear tails</button>;
  const rackId='all-rack-'+role,rackSelector='#'+rackId;
- const rack=(fx||tuning)&&<RackCompact tempo={0} values={host.rackValues(role)} onChange={changes=>onEditFx(role,changes)} instrumentSpecs={[]} excludedUnits={['space']} onClose={onCloseFx} posKey={'synths:all:rack-'+role} home={homeFor('effects',SEQUENCER)} anchor={[SEQUENCER]} physical layoutId={rackId} hidden={!fx} tools={tools}/>;
+ const rack=(fx||tuning)&&<RackCompact tempo={0} values={host.rackValues(role)} onChange={changes=>onEditFx(role,changes)} instrumentSpecs={[]} excludedUnits={['space']} onClose={onCloseFx} posKey={'synths:all:rack-'+role} home={homeFor('effects',SEQUENCER)} anchor={[SEQUENCER]} physical floatingKey={'synths:all:fx-'+role+'-'} layoutId={rackId} hidden={!fx} tools={tools}/>;
  const tuningHome=homeFor('tuning',rackSelector),tuningAnchor=[rackSelector];
  if(sound){
   const synth=SYNTHS[sound.synth];

@@ -1,4 +1,4 @@
-import {createParallelRack} from '../src/synths/effects/workbenchRack';
+import {createParallelBench} from '../src/synths/effects/workbenchRack';
 import {parallelPreset} from '../src/synths/effects/parallelModel';
 import {cleanRack} from '../src/synths/effects/params';
 import {faderGain,ceilingDb} from '../src/synths/all/mixerAudio';
@@ -23,7 +23,7 @@ async function render(rate,{solo,master=true,silent=false,hot=false,fadeMaster=f
  if(solo)p.mixer.strips[solo].solo=true;
  if(silent)for(const strip of Object.values(p.mixer.strips))strip.mute=true;
  if(hot){raw['master.output']=12;for(const strip of Object.values(p.mixer.strips))strip.gain=.5;}
- const graph=await createParallelRack(ctx,raw,p),buffer=ctx.createBuffer(2,n,rate),source=ctx.createBufferSource(),input=[buffer.getChannelData(0),buffer.getChannelData(1)];
+ const graph=await createParallelBench(ctx,raw,p),buffer=ctx.createBuffer(2,n,rate),source=ctx.createBufferSource(),input=[buffer.getChannelData(0),buffer.getChannelData(1)];
  for(let i=Math.ceil(rate*.25);i<rate*.55;i++){input[0][i]=(hot?.9:.04)*Math.sin(2*Math.PI*220*i/rate);input[1][i]=(hot?.8:.035)*Math.sin(2*Math.PI*330*i/rate);}
  source.buffer=buffer;source.connect(graph.input);graph.connect(ctx.destination);source.start();
  const faded=fadeMaster?ctx.suspend(.65).then(()=>{p.mixer.master.vol=0;graph.applyDesk(p.mixer);return ctx.resume();}):Promise.resolve();

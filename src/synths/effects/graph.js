@@ -8,6 +8,15 @@ import {rackStages} from './routing';
 import {instanceStages} from './instances';
 import {DRIVE_PEDALS} from './driveModel';
 import {createDriveStage} from './driveStage';
+// the inserts packet for one run of effects: the effects outside the run are zeroed, the output trim belongs to the last run
+export const runPacket=(inserts,units,last)=>{
+ const p={...inserts};
+ if(!units.includes('saturation'))p.saturation=0;
+ if(!units.includes('eq'))p.lowGain=p.midGain=p.highGain=0;
+ for(const k of ['phaser','flanger','chorus'])if(!units.includes(k))p[k]=0;
+ if(!last)p.gain=0;
+ return p;
+};
 export const spaceStagePacket=(kind,e)=>kind==='reverb'?{...e,delay:0,delayToReverb:0}:{...e,reverb:0,delayToReverb:0,dry:1};
 
 // One rack per running instrument. Its controller may be in another tab;
@@ -37,15 +46,6 @@ export async function createRack(context,values,{onError=()=>{},instances=null}=
  const link=(from,to)=>{from.connect(to);links.push([from,to]);};
  const unlink=()=>{for(const [from,to] of links){try{from.disconnect(to);}catch{/* already gone */}}links=[];};
  const dispose=()=>{if(disposed)return;disposed=true;pool.forEach(i=>i.dispose());Object.values(extra).forEach(s=>s.dispose());Object.values(drives).forEach(s=>s.dispose());Object.values(split).forEach(b=>b.dispose());effects?.dispose();nodes.forEach(n=>n.disconnect());};
- // the inserts packet for one run of effects: the effects outside the run are zeroed, the output trim belongs to the last run
- const runPacket=(inserts,units,last)=>{
-  const p={...inserts};
-  if(!units.includes('saturation'))p.saturation=0;
-  if(!units.includes('eq'))p.lowGain=p.midGain=p.highGain=0;
-  for(const k of ['phaser','flanger','chorus'])if(!units.includes(k))p[k]=0;
-  if(!last)p.gain=0;
-  return p;
- };
  const stagesOf=raw=>instanceGraph?instanceStages(instanceGraph,raw):rackStages(raw);
  const signature=stages=>stages.map(s=>s.kind==='inserts'?'i:'+s.units.join('+'):s.kind).join('|');
  const patch=(raw,initial=false,nextInstances=instanceGraph)=>{

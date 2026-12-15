@@ -7,7 +7,7 @@ import {tuning} from '../tuning';
 
 // Same source, inserts and FDN effects as the pre-existing lab renderers.
 // Only event IDs, flat panel parameters and the output scope are adapted.
-export function startDiySynth({kind,params=[],rack,instances=null,parallel=null,latency='interactive',onStats=()=>{},onError=()=>{}}){
+export function startDiySynth({kind,params=[],rack,instances=null,parallel=null,graph=null,latency='interactive',onStats=()=>{},onError=()=>{}}){
  const context=new (window.AudioContext||window.webkitAudioContext)({latencyHint:latency});
  const resumed=context.resume();
  const schema=kind==='fm'?FM:POLY,values=schema.params.defaultValues();
@@ -38,7 +38,7 @@ export function startDiySynth({kind,params=[],rack,instances=null,parallel=null,
   const patch=effective();
   backend=await (kind==='fm'?FMBackend:WasmBackend).create(context,patch,{onStats:s=>{active=s.active;},onError});
   const initialRack=rack??Object.fromEntries([...Object.entries(patch.inserts).map(([k,v])=>['inserts.'+k,v]),...Object.entries(patch.effects).map(([k,v])=>['effects.'+k,v])]);
-  outboard=await createWorkbenchRack(context,initialRack,{onError,instances,parallel});
+  outboard=await createWorkbenchRack(context,initialRack,{onError,instances,parallel,graph});
   output=context.createGain();output.gain.value=.7;
   monitor=await createOutputMonitor(context,peak=>onStats({active,peak,reduction:outboard.reduction,...outboard.meters}));
   // rack -> output
@@ -55,7 +55,7 @@ export function startDiySynth({kind,params=[],rack,instances=null,parallel=null,
     const key=['bend','pressure','mod','expression','brightness',null,'soft'][which];
     if(key){controls[key]=value;queue();}
    },
-   setRack:(values,instances,parallel=null)=>outboard.patch(values,false,instances,parallel),clearRack:()=>{outboard.clear();},
+   setRack:(values,instances,parallel=null,graph=null)=>outboard.patch(values,false,instances,parallel,graph),clearRack:()=>{outboard.clear();},
    applyDesk:state=>outboard.applyDesk(state),openMeters:()=>outboard.openMeters(output),
    setRackInstances:next=>outboard.setInstances(next),
    requestScope:monitor.requestScope,

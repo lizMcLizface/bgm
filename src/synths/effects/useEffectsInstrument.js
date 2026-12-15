@@ -7,10 +7,10 @@ import {LabMidi,bindLabKeyboard,mapVelocity} from '../../labs/input';
 import {CURVES,computerKeyVelocity} from '../ui/setup';
 
 /** One local source/rack/output. Nothing starts while restoring the desk. */
-export function useEffectsInstrument({patch,rack,instances,parallel=null,setup,context,onSetup}){
+export function useEffectsInstrument({patch,rack,instances,parallel=null,graph=null,setup,context,onSetup}){
  const engine=useRef(null),pending=useRef(null),epoch=useRef(0),alive=useRef(true),fault=useRef(false),held=useRef(new Map()),intent=useRef(0),midiRef=useRef(null),pedal=useRef(false);
  const [audio,setAudio]=useState({state:'off',message:'Play a key or start an audition phrase.'}),[stats,setStats]=useState({active:0,peak:0,reduction:0}),[notes,setNotes]=useState([]),[playing,setPlaying]=useState(null),[midi,setMidi]=useState({inputs:[],status:'Connect a MIDI keyboard, or use the on-screen keys.'});
- const latest=useRef(null);latest.current={patch,rack,instances,parallel,setup,context,onSetup};
+ const latest=useRef(null);latest.current={patch,rack,instances,parallel,graph,setup,context,onSetup};
  const performer=useMemo(()=>new Performer(null,{onNotes:setNotes}),[]);
  const phrases=useMemo(()=>createPhraseRunner(performer,{context:()=>latest.current.context,onState:setPlaying}),[performer]);
  const stop=useCallback(()=>{epoch.current++;intent.current++;held.current.clear();pending.current=null;phrases.stop();performer.panic();performer.setTarget(null);const old=engine.current;engine.current=null;old?.close();if(alive.current){setAudio({state:'off',message:'Audio stopped.'});setStats({active:0,peak:0,reduction:0});}},[performer,phrases]);
@@ -23,14 +23,14 @@ export function useEffectsInstrument({patch,rack,instances,parallel=null,setup,c
   if(engine.current){const live=engine.current,mine=epoch.current;return Promise.resolve(live.context.resume?.()).then(()=>live).catch(error=>{fail(error,mine);return null;});}
   if(pending.current)return pending.current;
   const mine=++epoch.current;fault.current=false;setAudio({state:'starting',message:'Starting DI-Poly…'});
-  const options={kind:'poly',params:POLY.params.toPairs(latest.current.patch.values),rack:latest.current.rack,instances:latest.current.instances,parallel:latest.current.parallel,latency:latest.current.setup.latency,
+  const options={kind:'poly',params:POLY.params.toPairs(latest.current.patch.values),rack:latest.current.rack,instances:latest.current.instances,parallel:latest.current.parallel,graph:latest.current.graph,latency:latest.current.setup.latency,
    onStats:data=>{if(alive.current&&!fault.current&&epoch.current===mine)setStats(old=>old.active===data.active&&Math.abs(old.peak-data.peak)<.02&&Math.abs(old.reduction-data.reduction)<.1&&Math.abs((old.compressorInputDb??-100)-(data.compressorInputDb??-100))<.5&&Math.abs((old.limiterReduction??0)-(data.limiterReduction??0))<.1&&JSON.stringify(old.drivePeaks)===JSON.stringify(data.drivePeaks)&&JSON.stringify(old.busMeters)===JSON.stringify(data.busMeters)?old:data);},
    onError:error=>fail(error,mine)};
   // Call synchronously within the key/click gesture so AudioContext can resume.
   let loading;try{loading=startDiySynth(options);}catch(error){loading=Promise.reject(error);}
   const task=Promise.resolve(loading).then(live=>{
    if(!alive.current||fault.current||epoch.current!==mine){live.close();return null;}
-   engine.current=live;live.setParams(POLY.params.toPairs(latest.current.patch.values));live.setRack(latest.current.rack,latest.current.instances,latest.current.parallel);performer.setTarget(live);performer.restore({sustain:pedal.current?1:0});
+   engine.current=live;live.setParams(POLY.params.toPairs(latest.current.patch.values));live.setRack(latest.current.rack,latest.current.instances,latest.current.parallel,latest.current.graph);performer.setTarget(live);performer.restore({sustain:pedal.current?1:0});
    setAudio({state:'on',message:`${live.context.sampleRate/1000} kHz · ${Math.round(live.latency*1000)} ms output`});return live;
   }).catch(error=>{fail(error,mine);return null;}).finally(()=>{if(pending.current===task)pending.current=null;});
   pending.current=task;return task;
@@ -45,7 +45,7 @@ export function useEffectsInstrument({patch,rack,instances,parallel=null,setup,c
  const stopPhrase=useCallback(()=>{intent.current++;phrases.stop();},[phrases]);
  const playPhrase=useCallback(id=>{const mine=++intent.current;start().then(live=>{if(live&&mine===intent.current)phrases.play(id);});},[start,phrases]);
  useEffect(()=>{engine.current?.setParams(POLY.params.toPairs(patch.values));},[patch.values]);
- useEffect(()=>{engine.current?.setRack(rack,instances,parallel);},[rack,instances,parallel]);
+ useEffect(()=>{engine.current?.setRack(rack,instances,parallel,graph);},[rack,instances,parallel,graph]);
 
  useEffect(()=>{
   alive.current=true;

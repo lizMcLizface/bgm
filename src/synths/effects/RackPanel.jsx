@@ -51,7 +51,7 @@ export default function RackPanel({values,onChange,instrumentSpecs=[],peak=0,red
       </span>
       <button type="button" onClick={()=>model.removeFromChain(shown)}>Remove {selectedBlock.name} from chain</button>
      </div>
-      :model.tiles.map(block=><RackEffect key={block.id} block={block} values={values} onChange={onChange} hidden={block.id!==shown} reduction={reduction} instrumentSpecs={instrumentSpecs} model={model} movable={reorderable}/>)}
+      :model.tiles.filter(block=>block.keys||block.id==='instrument').map(block=><RackEffect key={block.id} block={block} values={values} onChange={onChange} hidden={block.id!==shown} reduction={reduction} instrumentSpecs={instrumentSpecs} model={model} movable={reorderable}/>)}
     </div>
    </div>
   </div>

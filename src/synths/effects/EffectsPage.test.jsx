@@ -288,3 +288,45 @@ it('restores independent monitor visibility and pause without editing the audio 
  act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<EffectsPage/>));expect(container.querySelector('[aria-label="scope monitor"]').dataset.paused).toBe('true');expect(container.querySelector('[aria-label="spectrum monitor"]')).toBeNull();expect(button('Start audio')).toBeTruthy();expect(mocks.start).toHaveBeenCalledOnce();
  act(()=>button('Show every effect').click());expect(container.querySelector('[aria-label="spectrum monitor"]')).toBeTruthy();
 });
+it('edits the routing graph from the Routes panel, sends it to the audio engine and restores it after a reload',async()=>{
+ await act(async()=>button('Start audio').click());act(()=>button('Parallel wet/dry preset').click());
+ const graphOf=()=>engine.setRack.mock.lastCall[3],edgeTexts=()=>[...container.querySelectorAll('ul[aria-label="Connections"] li span')].map(s=>s.textContent);
+ expect(graphOf().nodes.some(n=>n.id==='wet.delay')).toBe(true);expect(container.querySelector('[aria-label="Routes"]')).toBeNull();
+ act(()=>button('Routes').click());expect(edgeTexts()).toContain('Wet · Delay → Mixer · Wet');expect(saved().panels.routes).toBe(true);
+ const choose=(name,value)=>act(()=>{const el=container.querySelector(`select[aria-label="${name}"]`);Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));});
+ // a second delay on the Drive branch: add it, then wire Overdrive -> Delay 2 -> Mixer Drive and drop the direct connection
+ choose('Effect to add','delay');choose('Connection to insert it into','');act(()=>button('Add').click());expect(graphOf().nodes.some(n=>n.id==='delay-2')).toBe(true);expect(container.querySelector('[data-effect-instance="graph:delay-2"]')).toBeTruthy(); // the added effect is a pedal on the bench
+ choose('Connect from','drive.overdrive');choose('Connect to','delay-2');act(()=>button('Connect').click());
+ choose('Connect from','delay-2');choose('Connect to','strip.drive');act(()=>button('Connect').click());
+ act(()=>button('Remove connection Drive · Overdrive → Mixer · Drive').click());
+ expect(edgeTexts()).toEqual(expect.arrayContaining(['Drive · Overdrive → Delay 2','Delay 2 → Mixer · Drive']));expect(edgeTexts()).not.toContain('Drive · Overdrive → Mixer · Drive');
+ const sent=graphOf();expect(sent.edges.some(e=>e.from.node==='delay-2'&&e.to.node==='strip.drive')).toBe(true);expect(sent.edges.some(e=>e.from.node==='drive.overdrive'&&e.to.node==='strip.drive')).toBe(false);
+ const stored=saved();expect(stored.graph.nodes.some(n=>n.id==='delay-2')).toBe(true);
+ act(()=>root.unmount());root=createRoot(container);await act(async()=>root.render(<EffectsPage/>));
+ expect(edgeTexts()).toEqual(expect.arrayContaining(['Drive · Overdrive → Delay 2','Delay 2 → Mixer · Drive']));
+ // deleting the added effect takes its connections with it
+ act(()=>button('Delete Delay 2').click());expect(edgeTexts().some(t=>t.includes('Delay 2'))).toBe(false);expect(saved().graph.nodes.some(n=>n.id==='delay-2')).toBe(false);
+});
+it('deletes a unit of the parallel view from the Routes panel through that view and keeps the branch connected',async()=>{
+ await act(async()=>button('Start audio').click());act(()=>button('Parallel wet/dry preset').click());act(()=>button('Routes').click());
+ act(()=>button('Delete Wet · Chorus').click());
+ const graph=engine.setRack.mock.lastCall[3],edges=graph.edges.map(e=>`${e.from.node}>${e.to.node}`);
+ expect(saved().parallel.buses.wet.order).toEqual(['zplane','vibrato','delay']);expect(graph.nodes.some(n=>n.id==='wet.chorus')).toBe(false);expect(edges).toEqual(expect.arrayContaining(['wet.zplane>wet.vibrato','wet.delay>strip.wet']));
+ expect([...container.querySelectorAll('ul[aria-label="Connections"] li span')].some(li=>li.textContent.includes('Chorus'))).toBe(false); // the pedal box stays on the desk as a disconnected unit
+});
+it('selects the split and mixer ends of a parallel bus in the rack without crashing',async()=>{
+ await act(async()=>button('Start audio').click());act(()=>button('Parallel wet/dry preset').click());
+ if(!container.querySelector('.rack-chain'))act(()=>button('Rack').click());
+ for(const bus of ['Drive','Wet'])for(const end of ['Split','Mixer']){act(()=>button(bus).click());act(()=>button(`Edit ${end} · ${bus}`).click());expect(container.querySelector('.rack-chain')).toBeTruthy();}
+});
+it('adds an effect from a right-click on the empty desk, places it there unconnected and marks its header label',async()=>{
+ await act(async()=>button('Start audio').click());act(()=>button('Parallel wet/dry preset').click());
+ const desk=container.querySelector('.desk');
+ act(()=>{desk.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:120,clientY:80}));});
+ const pick=[...document.querySelectorAll('.route-pop button')].find(b=>b.textContent==='Delay');expect(pick).toBeTruthy();
+ act(()=>pick.click());
+ const graph=engine.setRack.mock.lastCall[3];expect(graph.nodes.some(n=>n.id==='delay-2')).toBe(true);expect(graph.edges.some(e=>e.from.node==='delay-2'||e.to.node==='delay-2')).toBe(false);
+ const box=container.querySelector('[data-effect-instance="graph:delay-2"]');expect(box).toBeTruthy();
+ expect([...box.querySelectorAll('.route-end')].map(j=>[j.textContent,j.className])).toEqual([['Nothing',expect.stringContaining('is-open')],['Nothing',expect.stringContaining('is-open')]]);
+ expect(JSON.parse(localStorage.getItem('synths:effects:node:delay-2-pos'))).toEqual(expect.objectContaining({x:expect.any(Number),y:expect.any(Number)}));
+});

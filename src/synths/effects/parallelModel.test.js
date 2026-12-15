@@ -22,7 +22,7 @@ it('loads pre-vibrato desk files without replacing existing processors or routin
 });
 it('round-trips the complete parallel setup and rejects malformed buses and mixer state atomically',()=>{
  const state=cleanEffectsState({parallel:parallelPreset(),panels:{rack:false}}),store=createEffectsObjects(state),data=JSON.parse(encodeEffectsSetup(state,store.snapshot()));
- expect(data.version).toBe(4);expect(decodeEffectsSetup(JSON.stringify(data))).toEqual({...state,workbench:data.workbench});
+ expect(data.version).toBe(5);expect(decodeEffectsSetup(JSON.stringify(data))).toEqual({...state,workbench:data.workbench});
  for(const damage of [d=>delete d.parallel,d=>d.parallel.buses.wet.order.push('delay'),d=>d.parallel.buses.master.order.push('missing'),d=>d.parallel.buses.drive.drives.overdrive.params.drive=Infinity,d=>d.parallel.mixer.strips.dry.vol=2,d=>d.parallel.views['unknown:delay']=true,d=>d.panels.rack='yes']){
   const bad=structuredClone(data);damage(bad);expect(()=>decodeEffectsSetup(JSON.stringify(bad))).toThrow('parallel routing');
  }

@@ -339,3 +339,31 @@
 .monitor-knobs{display:grid;grid-template-columns:repeat(var(--monitor-count),minmax(0,1fr));align-items:start;gap:5px;margin-top:10px;}
 .physical-effect .monitor-knobs .enc-label{font-size:9px;}
 .monitor-pedal .effect-foot:disabled{opacity:.3;cursor:default;}
+.effects-routes-box{position:absolute;box-sizing:border-box;width:520px;padding:12px;border:1px solid #4d555b;border-radius:10px;background:#16201c;box-shadow:0 8px 24px #0008;color:#cee0d8;}
+.routes-body h3{margin:12px 0 6px;font:600 11px/1 ui-monospace,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#8da393;}
+.routes-notice{min-height:1.4em;margin:0;font:12px/1.4 ui-monospace,Consolas,monospace;color:#e0b982;}
+.routes-list{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;}
+.routes-list li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:2px 0;border-bottom:1px solid #26332d;}
+.routes-list li>span{flex:1 1 auto;overflow-wrap:anywhere;}
+.routes-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;}
+.routes-add select{flex:1 1 150px;min-width:0;}
+.routes-help{margin:0 0 6px;padding:6px 8px;background:#111c17;border:1px solid #2f3f37;border-radius:6px;font:12px/1.45 system-ui,sans-serif;color:#b9cdc3;}
+.routes-help summary{cursor:pointer;font-weight:600;color:#cee0d8;}
+.routes-help p,.routes-help ol{margin:6px 0;}.routes-help ol{padding-left:18px;}
+.routes-list li em{font-style:normal;color:#8da393;}
+.routes-list li.is-silent em{color:#e0b982;}
+.routes-card{flex:1 1 100%;margin:4px 0 8px;padding:8px;background:#111c17;border:1px solid #2f3f37;border-radius:6px;}
+.routes-controls{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 12px;margin-top:6px;}
+/* The header's from → to label doubles as the connection control: each name is a button that looks like the text it replaces.
+   A side with nothing connected reads "Nothing" in the warning colour. */
+.effect-box-route>.route-end{min-width:0;min-height:0;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:0;border-radius:0;font:inherit;color:inherit;cursor:pointer;}
+.effect-box-route>.route-end:hover b,.effect-box-route>.route-end:focus-visible b{text-decoration:underline;}
+.effect-box-route>.route-end:focus-visible{outline:1px solid #f1c46b;outline-offset:1px;}
+.effect-box-route>.route-end.is-open b,.physical-effect .effect-box-route>.route-end.is-open b{color:#e0a33a;}
+.route-pop{position:fixed;z-index:1000;width:240px;max-height:70vh;overflow:auto;padding:10px;border:1px solid #4d555b;border-radius:8px;background:#16201c;color:#cee0d8;box-shadow:0 10px 30px #000a;font:13px/1.4 system-ui,sans-serif;}
+.route-pop b{display:block;margin-bottom:6px;}
+.route-pop ul{list-style:none;margin:0;padding:0;}
+.route-pop li label{display:flex;gap:6px;align-items:center;padding:3px 0;cursor:pointer;}
+.route-pop p{margin:8px 0 0;color:#8da393;font-size:12px;}
+.route-pop-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;}
+.route-pop-grid button{min-height:0;padding:4px 6px;text-align:left;font-size:12px;line-height:1.25;}

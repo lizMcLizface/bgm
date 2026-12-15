@@ -1,4 +1,5 @@
 import React,{useCallback,useMemo} from 'react';
+import {NodeRoute} from './RouteMenus';
 import RackPanel from './RackPanel';
 import EffectBox from './EffectBox';
 import DrivePedal from './DrivePedal';
@@ -19,9 +20,9 @@ function BusPedals({bus,busId,views,onChange,objects,tempo,stats={},sampleRate})
  const close=id=>onChange(p=>({...p,views:{...p.views,[viewKey(busId,id)]:false}}));
  const editDrive=(id,changes)=>onChange(p=>({...p,buses:{...p.buses,[busId]:{...p.buses[busId],drives:{...p.buses[busId].drives,[id]:{...p.buses[busId].drives[id],...changes}}}}}));
  return model.blocks.filter(b=>INSTANCE_KINDS.includes(b.id)&&views[viewKey(busId,b.id)]).map(block=>{
-  const id=block.id,name=`${BUS_NAMES[busId]} · ${block.name}`,shared={key:id,connected:bus.order.includes(id),model,floatingKey:busPositionKey(busId,id),instanceId:viewKey(busId,id),onClose:()=>close(id)};
-  return DRIVE_PEDALS[id]?<DrivePedal {...shared} label={name} instance={{id,kind:id,...bus.drives[id]}} onEdit={editDrive} peak={stats.drivePeaks?.[id]??0} rackEnabled={!!bus.rack['master.enabled']}/>
-   :<EffectBox {...shared} block={{...block,name}} values={bus.rack} onChange={onValues} reduction={stats.reduction??0} inputDb={stats.compressorInputDb??-100} limiterReduction={stats.limiterReduction??0} sampleRate={sampleRate}/>;
+  const id=block.id,name=`${BUS_NAMES[busId]} · ${block.name}`,shared={connected:bus.order.includes(id),model,floatingKey:busPositionKey(busId,id),instanceId:viewKey(busId,id),onClose:()=>close(id),route:<NodeRoute ids={[`${busId}.${id}`]}/>};
+  return DRIVE_PEDALS[id]?<DrivePedal key={id} {...shared} label={name} instance={{id,kind:id,...bus.drives[id]}} onEdit={editDrive} peak={stats.drivePeaks?.[id]??0} rackEnabled={!!bus.rack['master.enabled']}/>
+   :<EffectBox key={id} {...shared} block={{...block,name}} values={bus.rack} onChange={onValues} reduction={stats.reduction??0} inputDb={stats.compressorInputDb??-100} limiterReduction={stats.limiterReduction??0} sampleRate={sampleRate}/>;
  });
 }
 function Mixer({parallel,onChange,host,tempo}){

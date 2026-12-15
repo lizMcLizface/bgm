@@ -30,6 +30,12 @@ import './effectsDesk.css';
 import './benchSurfaces.css';
 import Surface from './BenchSurface';
 import ParallelBench from './ParallelBench';
+import RoutesPanel from './RoutesPanel';
+import GraphPedals,{graphPedalKey} from './GraphPedals';
+import {RoutingContext,NodeRoute,DeskAddMenu} from './RouteMenus';
+// the serial rack's box for a kind is graph node main.<kind>; older racks keep delay and reverb in one main.space node
+const serialIds=kind=>['main.'+kind,...(kind==='delay'||kind==='reverb'?['main.space']:[])];
+import {syncGraph,addNode,nodeLabel} from './patchGraph';
 import {BUS_IDS,parallelPreset,busBinding,busPositionKey,viewKey} from './parallelModel';
 import {placeWetDryRig} from './wetDryLayout';
 import {BENCH_SOUNDS} from './benchSounds';
@@ -51,7 +57,11 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
  const closeSetup=useCallback(()=>setState(s=>({...s,panels:{...s.panels,setup:false}})),[]);
  const editMonitor=useCallback((kind,patch)=>setState(s=>({...s,monitors:{...s.monitors,[kind]:{...s.monitors[kind],...patch}}})),[]);
  const context=useMemo(()=>state.audition.follow?recalledContext():buildContext(state.audition),[state.audition]);
- const live=useEffectsInstrument({patch,rack,instances:state.instances,parallel:state.parallel,setup,context,onSetup});
+ // the routing graph is what the audio is built from: the stored one kept in step with the rack and parallel views that edit it
+ const graph=useMemo(()=>syncGraph(state.graph,state),[state.graph,state.parallel,state.rack,state.instances]);// eslint-disable-line react-hooks/exhaustive-deps
+ const graphRef=useRef(graph);graphRef.current=graph;
+ useEffect(()=>{if(graph!==state.graph)setState(s=>s.graph===state.graph?{...s,graph}:s);},[graph,state.graph]);
+ const live=useEffectsInstrument({patch,rack,instances:state.instances,parallel:state.parallel,graph,setup,context,onSetup});
  const editParallel=useCallback(update=>setState(s=>!s.parallel&&typeof update==='function'?s:{...s,parallel:typeof update==='function'?update(s.parallel):update}),[]);
  const activeFaces=state.instances.chain,clock=AUDITION_PHRASES.find(p=>p.id===live.playing)?.bpm??state.tempo;
  const peakDb=Math.min(6,Math.max(-60,20*Math.log10(Math.max(1e-3,live.stats.peak))));
@@ -60,7 +70,7 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
  useEffect(()=>()=>{importToken.current++;save(DESK_STATE_KEY,latest.current);},[]);
  useEffect(()=>{
   objects.update('keyboard',{visible:setup.keys!=='hide'});objects.update('scope',{visible:state.panels.scope});objects.update('spectrum',{visible:state.panels.spectrum});objects.update('setup',{visible:false});
-  objects.update('rack',{visible:state.panels.rack});objects.update('output',{visible:state.panels.output});objects.update('mixer',{visible:!!state.parallel&&state.panels.mixer});
+  objects.update('rack',{visible:state.panels.rack});objects.update('output',{visible:state.panels.output});objects.update('mixer',{visible:!!state.parallel&&state.panels.mixer});objects.update('routes',{visible:state.panels.routes});
   for(const face of EFFECT_FACES){objects.update(effectBinding(face.id),{visible:!state.parallel&&(activeFaces.includes(face.id)||state.panels.catalog)&&state.panels.effects[face.id]===true});for(const bus of BUS_IDS)objects.update(busBinding(bus,face.id),{visible:!!state.parallel?.views[viewKey(bus,face.id)]});}
  },[objects,setup.keys,state.panels,state.parallel?.views,!!state.parallel,activeFaces.join('|')]);// eslint-disable-line react-hooks/exhaustive-deps
  const editVoice=useCallback(values=>setState(s=>({...s,patch:{...s.patch,name:s.patch.name.replace(/ \*$/,'')+' *',values:drySourceValues(values)}})),[]);
@@ -94,13 +104,29 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
  const layoutRig=()=>{setState(s=>({...s,setup:{...s.setup,keys:'show',keysSize:88},panels:{...s.panels,rack:false,output:false,mixer:true,scope:true,spectrum:true}}));setArrangement('preset');setArrangeRequest(n=>n+1);setNotice('Wet/dry rig layout · sound and routing preserved.');};
  const loadParallel=()=>{choose(BENCH_SOUNDS[0]);setState(s=>({...s,parallel:parallelPreset()}));setSetupEpoch(n=>n+1);layoutRig();setNotice('Starmap Void · Dark Z-plane, chorus, vibrato and wet delay.');};
  const visibleBlocks=[...model.tiles.filter(b=>activeFaces.includes(b.id)),...model.blocks.filter(b=>EFFECT_FACES.some(f=>f.id===b.id)&&!activeFaces.includes(b.id))];
+ const [routeNotice,setRouteNotice]=useState(''),[hiddenPedals,setHiddenPedals]=useState(()=>new Set());
+ const hidePedal=useCallback(id=>setHiddenPedals(s=>new Set(s).add(id)),[]);
+ const showPedal=useCallback(id=>setHiddenPedals(s=>{if(!s.has(id))return s;const next=new Set(s);next.delete(id);return next;}),[]);
+ // a Routes edit is applied whole or refused with its reason; the graph is validated before it is stored
+ const editRoutes=useCallback(op=>{const result=op(graphRef.current);if(result.error){setRouteNotice(result.error);return false;}setRouteNotice('');setState(s=>({...s,graph:result.graph}));return true;},[]);
+ // a unit of the rack or parallel view lives in that view's chain: removing it there drops its node (and connections) from the graph
+ const deleteUnit=useCallback(node=>{
+  const [group,...rest]=node.id.split('.'),kind=rest.join('.'),kinds=node.kind==='space'?['delay','reverb']:[kind];
+  if(node.kind==='gain'){setRouteNotice('The rack trims are part of the rig and cannot be deleted.');return;}
+  setRouteNotice('');
+  if(state.parallel)editParallel(p=>({...p,buses:{...p.buses,[group]:{...p.buses[group],order:p.buses[group].order.filter(k=>k!==kind)}}}));
+  else for(const k of kinds)model.removeFromChain(k);
+ },[state.parallel,editParallel,model]);
+ // right-click on empty desk: the new effect is placed there, unconnected (its header label shows it), and wired from that label
+ const addAt=useCallback((kind,pos)=>{const r=addNode(graphRef.current,kind);if(r.error){setNotice(r.error);return;}save(graphPedalKey(r.id),pos);if(editRoutes(()=>r)){showPedal(r.id);setNotice(`Added ${nodeLabel(r.graph.nodes.at(-1))}: click the names in its header (from → to) to connect it.`);}},[editRoutes,showPedal]);
+ const routing=useMemo(()=>({graph,edit:editRoutes}),[graph,editRoutes]);
  const bound=useMemo(()=>({category:patch.category,caseObject:{key:positionKey('source'),home:positions.source,className:'effects-source-box',label:'DI-Poly'}}),[patch.category]);
  const panel=name=>setState(s=>({...s,panels:{...s.panels,[name]:!s.panels[name]}}));
  const [chord,setChord]=useState(0);
  const setAudition=next=>{live.stopPhrase();setChord(0);setState(s=>({...s,audition:next}));};
  const saveDesk=()=>{
   try{
-   const text=encodeEffectsSetup(latest.current,objects.snapshot());decodeEffectsSetup(text);
+   const text=encodeEffectsSetup({...latest.current,graph:graphRef.current},objects.snapshot());decodeEffectsSetup(text);
    const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');
    a.href=url;a.download='effects-desk.calmbgm.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Saved effects desk.');
   }catch(error){setNotice(error.message);}
@@ -126,6 +152,7 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
    <input ref={input} type="file" hidden accept=".json,application/json" onChange={openDesk}/>
    <button type="button" aria-pressed={state.panels.rack} onClick={()=>panel('rack')}>Rack</button>
    <button type="button" aria-pressed={state.panels.output} onClick={()=>panel('output')}>Output</button>
+   <button type="button" aria-pressed={state.panels.routes} onClick={()=>panel('routes')}>Routes</button>
    {state.parallel&&<button type="button" aria-pressed={state.panels.mixer} onClick={()=>panel('mixer')}>Mixer</button>}
    {state.parallel&&<button type="button" onClick={layoutRig} title="Restore the physical rig arrangement without changing sound or routing">Rig layout</button>}
    <button type="button" onClick={loadParallel}>Parallel wet/dry preset</button>
@@ -139,6 +166,7 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
    <button type="button" onClick={live.panic}>Panic</button><button type="button" onClick={onRemote}>Remote rack…</button>
   </header>
   {state.panels.setup&&<SetupPopover id="effects-midi-setup" anchorRef={setupAnchor} midi={live.midi} setup={setup} updateSetup={onSetup} connectMidi={live.connectMidi} audio={live.audio} start={live.start} onClose={closeSetup} shared={false}/>}
+  <RoutingContext.Provider value={routing}>
   <Desk includeHomeInFit={false} objects={objects} storageKey={DESK_CAMERA_KEY} arrangeRequest={arrangeRequest} arrangeWidth="auto" arrangeObjects={state.parallel&&arrangement==='preset'?placeWetDryRig:null} resetObjects={state.parallel?placeWetDryRig:null} minZoom={.1}>
    <VoicePanel id="poly" role="effects-reference" values={patch.values} onChange={editVoice} choose={choose} current={patch.name.replace(/ \*$/,'')} full bound={bound}/>
    <Surface id="sounds" title="Sounds" className="effects-sounds-box">
@@ -148,7 +176,9 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
     <RackPanel onReset={()=>setState(s=>{const rack=cleanDeskRack();return {...s,rack,instances:migrateInstances(rack)};})} instanceModel={model} resetValues={cleanDeskRack} values={rack} onChange={editRack} peak={live.stats.peak} reduction={live.stats.reduction??0} connected tempo={clock} independentSpace externalEditors onOpenEffect={openEffect} tools={<><button type="button" onClick={()=>live.engine.current?.clearRack()}>Clear rack tails</button><div className="effects-box-tools"><button type="button" onClick={()=>showEffects(true)}>Show all boxes</button><button type="button" onClick={()=>showEffects(false)}>Hide boxes</button></div></>}/>
    </Surface>}
    {state.parallel&&<ParallelBench parallel={state.parallel} onChange={editParallel} objects={objects} engine={live.engine} audio={live.audio.state} stats={live.stats} tempo={clock} showRack={state.panels.rack} showMixer={state.panels.mixer} epoch={setupEpoch}/>}
-   {!state.parallel&&visibleBlocks.filter(block=>(activeFaces.includes(block.id)||state.panels.catalog)&&state.panels.effects[block.id]).map(block=>DRIVE_PEDALS[block.id]?<DrivePedal key={block.id} instance={state.instances.instances.find(i=>i.id===block.id)} connected={activeFaces.includes(block.id)} model={model} onEdit={editInstance} onClose={()=>closeEffect(block.id)} peak={live.stats.drivePeaks?.[block.id]??0} rackEnabled={!!rack["master.enabled"]}/>:<EffectBox key={block.id} block={block} connected={activeFaces.includes(block.id)} values={rack} onChange={editRack} model={model} reduction={live.stats.reduction??0} inputDb={live.stats.compressorInputDb??-100} limiterReduction={live.stats.limiterReduction??0} sampleRate={live.engine.current?.context.sampleRate??48000}
+   {state.panels.routes&&<RoutesPanel graph={graph} notice={routeNotice} onEdit={editRoutes} onDeleteUnit={deleteUnit} onShowNode={showPedal}/>}
+   <GraphPedals graph={graph} onEdit={editRoutes} hidden={hiddenPedals} onHide={hidePedal} tempo={clock} sampleRate={live.engine.current?.context.sampleRate??48000}/>
+   {!state.parallel&&visibleBlocks.filter(block=>(activeFaces.includes(block.id)||state.panels.catalog)&&state.panels.effects[block.id]).map(block=>DRIVE_PEDALS[block.id]?<DrivePedal key={block.id} instance={state.instances.instances.find(i=>i.id===block.id)} connected={activeFaces.includes(block.id)} model={model} onEdit={editInstance} onClose={()=>closeEffect(block.id)} peak={live.stats.drivePeaks?.[block.id]??0} rackEnabled={!!rack["master.enabled"]} route={<NodeRoute ids={serialIds(block.id)} name={block.name}/>}/>:<EffectBox key={block.id} route={<NodeRoute ids={serialIds(block.id)} name={block.name}/>} block={block} connected={activeFaces.includes(block.id)} values={rack} onChange={editRack} model={model} reduction={live.stats.reduction??0} inputDb={live.stats.compressorInputDb??-100} limiterReduction={live.stats.limiterReduction??0} sampleRate={live.engine.current?.context.sampleRate??48000}
     onClose={()=>closeEffect(block.id)}/>)}
    {state.panels.output&&<Surface id="output" title="Stereo output" className="effects-output-box">
     <div className="effects-output-body">
@@ -172,6 +202,8 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
     head={<><AutoPlay playing={live.playing} onPlay={live.playPhrase} onStop={live.stopPhrase}/><ChordChips context={context} chordPick={chord} onChordPick={i=>setChord(c=>c===i?0:i)} audition={state.audition} onAudition={setAudition}/></>}/>}
    {['scope','spectrum'].filter(kind=>state.panels[kind]).map(kind=><MonitorPedal key={kind} kind={kind} engine={live.engine} audio={live.audio.state} config={state.monitors[kind]} onChange={editMonitor} onClose={()=>panel(kind)} positionKey={positionKey(kind)} home={positions[kind]}/>)}
    <div className="effects-desk-space" aria-hidden="true"/>
+   <DeskAddMenu onAdd={addAt}/>
   </Desk>
+  </RoutingContext.Provider>
  </div>;
 }
