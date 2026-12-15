@@ -349,6 +349,71 @@ includes the player's own habit of tapping ahead, which is the point: "on the be
 
 Done when a player can read generated four-bar pieces at a set level and see accuracy and continuity scores.
 
+## 5b. Songs and notation (planned 2026-12-15)
+
+User, 2026-12-15: practising real pieces is a core part of learning; songs should be graded, drawn from free
+libraries, and practised falling-notes style, one key at a time, or from the score, which needs proper staff
+notation on the page.
+
+**Sources** (license per piece, shown with the song):
+- **Built in**: a starter set of public-domain compositions encoded here (folk tunes, Beethoven, Bach /
+  Petzold, Schumann's Album for the Young ...), simplified where marked. Ours to ship.
+- **Import**: a `.mid` or MusicXML file the player has. Stays in the browser.
+- **Mutopia Project** (LilyPond, PDF and MIDI per piece; each piece's license is CC BY, CC BY-SA or public
+  domain, composer and editor dead 70+ years): the natural first library to browse; downloads stay a user
+  action unless the player asks for more.
+- **PDMX** (Long et al. 2024: about 250k public-domain or CC0 MusicXML scores from MuseScore, with a MuseScore
+  complexity value 0-3; use the `no_license_conflict` subset): large, uneven, MusicXML (so it carries
+  spelling, hands and fingering when the uploader entered them). A later, offline-built index rather than a live
+  dependency.
+- Not Lakh MIDI or similar pop collections: mostly copyrighted songs.
+
+**Difficulty**: our own estimate on a 1-9 scale, so it matches the Henle levels the research uses (CIPI,
+Ramoneda et al. 2024: 652 pieces with Henle levels; the best score-based models reach about 40% balanced
+accuracy, so a level is a guide, not a verdict). Features per hand: notes per second at the marked tempo, the
+share of chords and their size, the widest stretch inside one hand, leaps, the range, accidentals outside the
+key, rhythmic variety (distinct durations, syncopation, tuplets), and hands together vs alone. A source's own
+grade (Henle level, syllabus grade, PDMX complexity) is shown beside ours when known. Recommendation: songs one
+level above the player's comfortable level, with the player's level inferred from the songs and drills they
+pass cleanly.
+
+**Ways to practise a song** (every one: right hand, left hand or both; a loop over chosen bars; tempo as a
+percentage; the other hand can sound along):
+1. **Wait for me** (one step at a time): the next chord or note waits until it is played. Wrong notes are
+   counted but do not block. Per-bar accuracy marks the trouble spots.
+2. **Falling notes**: the piano-hero view in time with a count-in; each note judged early, late or missed
+   (the metronome mode's judge), the next notes coloured by finger or hand.
+3. **From the score**: the grand staff with a cursor, in wait or timed mode, and the falling notes hidden.
+   This is the reading track's tier 6 for real music.
+Loop and slow-down follow the trouble-spot rule from phase 2: the worst bars are looped slower until clean,
+then widened and sped back up.
+
+**Notation**: VexFlow 5 (MIT, its Bravura font bundled, no CDN): grand staff, key and time signatures, notes
+quantised to the beat grid (16ths and eighth triplets), rests, ties across bar lines, chords per hand, ledger
+lines, a cursor and per-note colouring. Built so the drills can use it too (scales, chords and intervals on the
+staff: the cue ladder's tier 6). MusicXML import keeps the file's spelling; MIDI import spells notes from the
+key signature.
+
+**Hands from a MIDI file**: two tracks or two channels become right and left; one track is split by a
+moving split point (each note goes to the hand whose recent notes are nearer, with a span limit per hand).
+
+**Phases**: (a) song model, MIDI import, difficulty estimate, a built-in starter set, wait mode with the
+staff and a piano roll; (b) the falling-notes view in time, loops and tempo, trouble bars; (c) MusicXML
+import; a Mutopia browser; recommendations by level; (d) staff cues in the drills (tier 6), sight-reading.
+
+**Built (a), 2026-12-15** (src/practice/songs, Practise: Songs). Five built-in pieces (Au clair de la lune,
+Twinkle, Ode to Joy, the Minuet in G, the opening of Für Elise), written in a small text format (model.js) and
+tested so that every bar adds up. MIDI import (midiFile.js): format 0 and 1, tempo, time and key signature,
+timing snapped to 16ths and triplets, hands from two tracks or channels or split by register; kept in
+localStorage. Difficulty 1-9 (difficulty.js) from note rate, chords, stretches, leaps, notes outside the key,
+rhythm and how independent the hands are, with the reasons shown; calibrated on the starter set only
+(1, 1, 2, 2, 4). Wait mode (songPlay.js): any order within a step, wrong notes counted per bar but not
+blocking, the other hand sounding along at the chosen tempo; at the end, clean bars and up to three trouble
+bars, each a button that loops bars around it; best per song, hands and bar range. Score.jsx draws the grand
+staff with VexFlow (loaded on first use) with a cursor, missed chords in red, the other hand grey; SongRoll.jsx
+shows falling notes over the keyboard that slide to each step. Not yet: falling notes in time, MusicXML,
+fingering on the score, a check of the Minuet and Für Elise against a printed edition.
+
 ## 6. Guitar and bass
 
 Added 2026-12-09. The research rules (section 1), the two tracks, the architecture and the scheduler apply

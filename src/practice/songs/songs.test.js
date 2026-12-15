@@ -1,0 +1,140 @@
+import { describe, it, expect } from 'vitest';
+import { parsePitch, parseHand, barLength, barStarts, songSteps, buildSong } from './model';
+import { LIBRARY } from './library';
+import { readMidi, songFromMidi, snap, splitHands } from './midiFile';
+import { estimateDifficulty } from './difficulty';
+
+describe('song text', () => {
+    it('reads pitches, lengths, chords, rests and ties', () => {
+        expect([parsePitch('C4'), parsePitch('F#4'), parsePitch('Bb3'), parsePitch('A0')]).toEqual([60, 66, 58, 21]);
+        const { notes, bars } = parseHand('C4+E4/q. D4/e | G4/h~ G4/q r/q', 'right');
+        expect(notes).toEqual([
+            { midi: 60, start: 0, dur: 1.5, hand: 'right' }, { midi: 64, start: 0, dur: 1.5, hand: 'right' },
+            { midi: 62, start: 1.5, dur: 0.5, hand: 'right' }, { midi: 67, start: 2, dur: 3, hand: 'right' },
+        ]);
+        expect(bars).toEqual([2, 4]);
+    });
+    it('has every built-in bar the length of its time signature (the upbeat and the last bar may be short)', () => {
+        for (const song of LIBRARY) {
+            const len = barLength(song);
+            for (const [hand, bars] of Object.entries(song.written)) {
+                bars.forEach((b, i) => {
+                    const want = i === 0 && song.pickup ? song.pickup : len;
+                    expect(i === bars.length - 1 ? b <= want + 1e-6 : Math.abs(b - want) < 1e-6, `${song.id} ${hand} bar ${i + 1}: ${b}`).toBe(true);
+                });
+            }
+        }
+    });
+    it('groups what starts together into steps, and finds the bars', () => {
+        const song = LIBRARY.find((s) => s.id === 'minuet-g');
+        const steps = songSteps(song, 'both');
+        expect(steps[0]).toMatchObject({ start: 0, midis: [55, 59, 62, 74], bar: 0 });
+        expect(songSteps(song, 'right')[1]).toMatchObject({ start: 1, midis: [67] });
+        expect(barStarts(song)).toHaveLength(16);
+        const elise = LIBRARY.find((s) => s.id === 'fur-elise');
+        expect(barStarts(elise).slice(0, 3)).toEqual([0, 0.5, 2]);
+    });
+});
+
+// a two-track MIDI file: tempo 100, 3/4, G major; right hand D5 then G4; left hand G3 under the first
+function smf() {
+    const vlq = (n) => { const out = [n & 0x7f]; while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80); return out; };
+    const track = (events) => { const body = events.flat(); return [0x4d, 0x54, 0x72, 0x6b, 0, 0, (body.length >> 8) & 0xff, body.length & 0xff, ...body]; };
+    const us = Math.round(60e6 / 100);
+    const t0 = track([[0, 0xff, 0x03, 4, ...[...'Test'].map((c) => c.charCodeAt(0))], [0, 0xff, 0x51, 3, us >> 16, (us >> 8) & 0xff, us & 0xff], [0, 0xff, 0x58, 4, 3, 2, 24, 8], [0, 0xff, 0x59, 2, 1, 0],
+        [0, 0x90, 74, 80], [...vlq(480), 0x80, 74, 0], [0, 0x90, 67, 80], [...vlq(470), 67, 0], [0, 0xff, 0x2f, 0]]); // running status, velocity 0 as off, slightly early
+    const t1 = track([[0, 0x91, 55, 70], [...vlq(960), 0x81, 55, 0], [0, 0xff, 0x2f, 0]]);
+    return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0x01, 0xe0, ...t0, ...t1]).buffer;
+}
+
+describe('MIDI files', () => {
+    it('reads tracks, tempo, time and key, with running status', () => {
+        const { division, events } = readMidi(smf());
+        expect(division).toBe(480);
+        expect(events.filter((e) => e.type === 'on')).toHaveLength(3);
+        const song = songFromMidi(smf(), 'test.mid');
+        expect(song).toMatchObject({ title: 'Test', bpm: 100, beats: 3, unit: 4, keyFifths: 1 });
+        expect(song.notes).toEqual([
+            { midi: 55, start: 0, dur: 2, vel: 70 / 127, hand: 'left' }, { midi: 74, start: 0, dur: 1, vel: 80 / 127, hand: 'right' },
+            { midi: 67, start: 1, dur: 1, vel: 80 / 127, hand: 'right' },
+        ]);
+    });
+    it('snaps to 16ths and triplets, and splits one stream between the hands', () => {
+        expect([snap(0.26), snap(0.34), snap(0.98)]).toEqual([0.25, 0.333333, 1]);
+        const notes = [[0, 72], [0, 48], [0, 52], [1, 74], [1, 50], [2, 76], [2, 47]].map(([start, midi]) => ({ start, midi, dur: 1 }));
+        const split = splitHands(notes);
+        expect(split.filter((n) => n.hand === 'right').map((n) => n.midi).sort()).toEqual([72, 74, 76]);
+    });
+});
+
+describe('difficulty', () => {
+    it('puts the starter set in a sensible order and says why', () => {
+        const levels = Object.fromEntries(LIBRARY.map((s) => [s.id, estimateDifficulty(s).level]));
+        expect(levels).toEqual({ 'au-clair': 1, twinkle: 1, 'ode-to-joy': 2, 'minuet-g': 2, 'fur-elise': 4 });
+        const elise = estimateDifficulty(LIBRARY.find((s) => s.id === 'fur-elise'));
+        expect(elise.reasons.join(' ')).toMatch(/quick notes|notes a second/);
+    });
+    it('rates one hand on its own lower than both', () => {
+        const song = LIBRARY.find((s) => s.id === 'minuet-g');
+        expect(estimateDifficulty(song, 'right').score).toBeLessThan(estimateDifficulty(song, 'both').score);
+    });
+});
+
+import { splitLength, layoutSong, vexKey, keySpec } from './notation';
+import { keyboardNames } from '../chords';
+
+describe('notation layout', () => {
+    it('writes lengths as notes, dots and triplets', () => {
+        const codes = (len) => splitLength(len).map((p) => `${p.code}${'.'.repeat(p.dots)}${p.triplet ? 't' : ''}`).join(' ');
+        expect(codes(3)).toBe('h.');
+        expect(codes(2.5)).toBe('h 8');
+        expect(codes(1 / 3)).toBe('8t');
+        expect(codes(0.75)).toBe('8.');
+    });
+    it('spells in the key and names the key signature', () => {
+        expect(vexKey(66, keyboardNames(7, 'Major-1'))).toBe('f#/4');
+        expect(vexKey(70, keyboardNames(5, 'Major-1'))).toBe('bb/4');
+        expect([keySpec(1), keySpec(-3), keySpec(0)]).toEqual(['G', 'Eb', 'C']);
+    });
+    it('fills bars with chords and rests, and ties a note over the bar line', () => {
+        const minuet = layoutSong(LIBRARY.find((s) => s.id === 'minuet-g'));
+        expect(minuet).toHaveLength(16);
+        expect(minuet[0].staves.left.map((i) => `${i.keys.join('+')}/${i.code}`)).toEqual(['g/3+b/3+d/4/h', 'a/3/q']);
+        expect(minuet[2].staves.right.map((i) => i.keys[0])).toEqual(['e/5', 'c/5', 'd/5', 'e/5', 'f#/5']);
+        const elise = layoutSong(LIBRARY.find((s) => s.id === 'fur-elise'));
+        expect(elise[0].len).toBe(0.5);
+        expect(elise[0].staves.left.map((i) => `${i.rest ? 'r' : i.keys}/${i.code}`)).toEqual(['r/8']);
+        expect(elise[2].staves.right.map((i) => (i.rest ? 'r' : i.keys[0]))).toEqual(['a/4', 'r', 'c/4', 'e/4', 'a/4']);
+        const tied = layoutSong(buildSong({ id: 't', title: 't', beats: 4, unit: 4, right: 'C4/h. C5/h~ C5/h' }));
+        expect(tied[0].staves.right.map((i) => [i.code, i.dots, i.tieOut])).toEqual([['h', 1, false], ['q', 0, true]]);
+        expect(tied[1].staves.right.map((i) => [i.code, i.tieIn])).toEqual([['h', true], ['q', false]]);
+    });
+});
+
+import { startRun, runStep, summarizeRun, accompaniment } from './songPlay';
+
+describe('wait mode', () => {
+    const song = LIBRARY.find((s) => s.id === 'minuet-g');
+    it('waits for every key of a step, counts wrong notes per bar, and does not block on them', () => {
+        const steps = songSteps(song, 'both', { to: 3 });
+        let run = startRun(steps), what;
+        const on = (midi) => ({ run, what } = runStep(run, { type: 'on', midi }));
+        on(74); on(55); on(59);
+        expect(run.index).toBe(0);
+        on(61); // wrong: not in the chord
+        expect(what).toBe('wrong');
+        on(62);
+        expect(what).toBe('step');
+        expect(run.index).toBe(1);
+        for (const s of steps.slice(1)) for (const m of s.midis) on(m);
+        expect(run.done).toBe(true);
+        expect(summarizeRun(run)).toEqual({ bars: 1, clean: 0, wrong: 1, trouble: [{ bar: 1, wrong: 1 }] });
+    });
+    it('sounds the other hand from this step to the next', () => {
+        const steps = songSteps(song, 'right'), left = song.notes.filter((n) => n.hand === 'left');
+        expect(accompaniment(steps, 0, left).map((n) => n.midi)).toEqual([55, 59, 62]);
+        expect(accompaniment(steps, 1, left).map((n) => n.midi)).toEqual([]); // G4 on beat 2: the left hand holds
+        expect(accompaniment(steps, 3, left).map((n) => n.midi)).toEqual([57]); // B4 on beat 3: the left hand's A
+        expect(accompaniment(steps, 5, left).map((n) => n.midi)).toEqual([59]); // bar 2: B3
+    });
+});
