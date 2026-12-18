@@ -17,26 +17,44 @@ export const STEP_UP = 3, STEP_DOWN = 2, RECENT = 4;
 
 export const newRecord = (tier = 0) => ({ tier, streak: 0, recent: [], seen: 0, clean: 0, last: 0 });
 
+// The level is the player's (user, 2026-12-15: "it felt very arbitrary how suddenly the hint mode changed out of
+// nowhere", "you can go to easier but cant go harder"): a streak or a run of misses no longer moves it on its own,
+// it puts an OFFER on the record ('up' or 'down') that the card shows with a button; the player takes it, waves it
+// away, or picks any level at any time (setTier). `auto: true` keeps the old silent steps (tests, old callers).
+
 /**
  * @param {object} record - from newRecord
  * @param {{ ok: boolean, clean: boolean, hinted?: boolean }} answer
- * @param {{ maxTier: number, minTier?: number, now?: number }} options
- * @returns {{ record: object, change: 'up'|'down'|null }}
+ * @param {{ maxTier: number, minTier?: number, now?: number, auto?: boolean }} options
+ * @returns {{ record: object, change: 'up'|'down'|'offer-up'|'offer-down'|null }}
  */
-export function recordAnswer(record, { ok, clean, hinted = false }, { maxTier, minTier = 0, now = Date.now() }) {
+export function recordAnswer(record, { ok, clean, hinted = false }, { maxTier, minTier = 0, now = Date.now(), auto = false }) {
     const r = { ...record, recent: [...record.recent], seen: record.seen + 1, last: now };
     if (hinted) { r.streak = 0; return { record: r, change: null }; }
     r.recent = [...r.recent, ok].slice(-RECENT);
     if (ok && clean) {
         r.clean += 1;
         r.streak += 1;
-        if (r.streak >= STEP_UP && r.tier < maxTier) return { record: { ...r, tier: r.tier + 1, streak: 0, recent: [] }, change: 'up' };
+        if (r.offer === 'down') r.offer = null; // going well again: the offer of more help lapses
+        if (r.streak >= STEP_UP && r.tier < maxTier) {
+            if (auto) return { record: { ...r, tier: r.tier + 1, streak: 0, recent: [] }, change: 'up' };
+            return { record: { ...r, offer: 'up' }, change: r.offer === 'up' ? null : 'offer-up' };
+        }
         return { record: r, change: null };
     }
     r.streak = 0;
-    if (!ok && r.tier > minTier && r.recent.filter((x) => !x).length >= STEP_DOWN) return { record: { ...r, tier: r.tier - 1, recent: [] }, change: 'down' };
+    if (r.offer === 'up') r.offer = null; // a miss: the offer of less help lapses
+    if (!ok && r.tier > minTier && r.recent.filter((x) => !x).length >= STEP_DOWN) {
+        if (auto) return { record: { ...r, tier: r.tier - 1, recent: [] }, change: 'down' };
+        return { record: { ...r, offer: 'down', recent: [] }, change: 'offer-down' };
+    }
     return { record: r, change: null };
 }
+
+/** The player picks a level: it starts fresh there, any offer answered. */
+export const setTier = (record, tier) => ({ ...record, tier, streak: 0, recent: [], offer: null });
+/** An offer waved away: the level stays, and the streak counts again from here. */
+export const dismissOffer = (record) => ({ ...record, offer: null, streak: 0, recent: [] });
 
 /**
  * The next item to ask.
@@ -91,16 +109,28 @@ export const itemViews = (items, records, startTier = 0) => Object.fromEntries(i
  * Scores one answer into the layer the item is in.
  * @returns {{ records: object, change: 'up'|'down'|null }}
  */
-export function applyAnswer(records, item, answer, { startTier = 0, now = Date.now() } = {}) {
+export function applyAnswer(records, item, answer, { startTier = 0, now = Date.now(), auto = false } = {}) {
     const view = itemView(records, item, startTier);
     if (view.layer === 'shape') {
         const id = shapeId(item), rec = records[id] ?? newRecord(view.tier);
-        const out = recordAnswer(rec, answer, { maxTier: SHAPE_TOP, now });
+        const out = recordAnswer(rec, answer, { maxTier: SHAPE_TOP, now, auto });
         return { records: { ...records, [id]: out.record }, change: out.change };
     }
     const rec = records[item.id] ?? newRecord(view.tier);
-    const out = recordAnswer(rec, answer, { maxTier: MAX_TIER, minTier: SHAPE_TOP, now });
+    const out = recordAnswer(rec, answer, { maxTier: MAX_TIER, minTier: SHAPE_TOP, now, auto });
     return { records: { ...records, [item.id]: out.record }, change: out.change };
+}
+
+/**
+ * A chord's level set by the player, in the layer that level belongs to: below SHAPE_TOP the shape's, above it
+ * the chord-in-its-key's (with the shape counted as learned). `tier` null waves the offer away instead.
+ */
+export function pickItemTier(records, item, tier, startTier = 0) {
+    const view = itemView(records, item, startTier), sid = shapeId(item);
+    const shape = records[sid] ?? newRecord(Math.min(view.tier, SHAPE_TOP)), ctx = records[item.id] ?? newRecord(Math.max(view.tier, SHAPE_TOP));
+    if (tier == null) return view.layer === 'shape' ? { ...records, [sid]: dismissOffer(shape) } : { ...records, [item.id]: dismissOffer(ctx) };
+    if (tier < SHAPE_TOP) return { ...records, [sid]: setTier(shape, tier), [item.id]: { ...ctx, offer: null } };
+    return { ...records, [sid]: shape.tier >= SHAPE_TOP ? { ...shape, offer: null } : setTier(shape, SHAPE_TOP), [item.id]: setTier(ctx, tier) };
 }
 
 /**

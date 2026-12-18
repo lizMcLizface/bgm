@@ -6,6 +6,8 @@
 //              as the main page's scale piano marks it.
 // - `root`:    the chord's root, marked "root".
 // - `fingers`: a finger number per key (1 thumb ... 5 little finger), shown in a circle on the key.
+// - `counts`: other numbers on keys, drawn unlike fingers (a square tag) so they are never read as fingering:
+//   half steps counted from a lit key ('+1' '+2' ...), or the order to play a run in ('1st' '2nd' ...).
 // - `left`:    keys for the left hand, edged in the left hand's colour and tagged "L" (the rest are the right's).
 // Held keys show plain blue while the player plays (no right/wrong while playing, so the cue is what guides);
 // once an answer is judged, `marks` fill keys right (green ✓), wrong (red ✕) or missing (green, striped),
@@ -28,13 +30,14 @@ const FINGER_NAMES = { 1: 'thumb', 2: 'index finger', 3: 'middle finger', 4: 'ri
  * @param {number} props.chordRoot - pitch class the exact / outline colours are counted from
  * @param {number} props.tonic - pitch class the scale colours are counted from
  * @param {Record<number, string>} props.fingers - finger numbers by key
+ * @param {Record<number, string>} [props.counts] - half-step counts ('+1') or playing order ('1st') by key
  * @param {Record<number, 'right'|'wrong'|'missing'>} props.marks
  * @param {number[]} props.next - keys of the chord after this one (timed mode), marked with a dot near the top
  * @param {string[]|null} props.names - a name per pitch class (chords.js keyboardNames) to write on every key; null: only the Cs
  * @param {(midi: number, velocity: number) => void} props.onDown
  * @param {(midi: number) => void} props.onUp
  */
-export default function PracticeKeys({ low = 36, high = 96, exact = [], outline = [], dim = [], root = [], left = [], fingers = {}, held = [], chordRoot = 0, tonic = 0, marks = {}, names = null, next = [], onDown, onUp }) {
+export default function PracticeKeys({ low = 36, high = 96, exact = [], outline = [], dim = [], root = [], left = [], fingers = {}, counts = {}, held = [], chordRoot = 0, tonic = 0, marks = {}, names = null, next = [], onDown, onUp }) {
     const nextSet = new Set(next);
     const sets = { exact: new Set(exact), outline: new Set(outline), dim: new Set(dim), root: new Set(root), left: new Set(left), held: new Set(held) };
     const whites = [];
@@ -77,6 +80,7 @@ export default function PracticeKeys({ low = 36, high = 96, exact = [], outline 
                 {nextSet.has(m) && <i className="pk-next" />}
                 {sets.root.has(m) && !mark && <i className="pk-root">root</i>}
                 {sets.left.has(m) && !mark && <i className="pk-hand">L</i>}
+                {counts[m] && !mark && <i className="pk-count" title={/^[+−]/.test(counts[m]) ? `${counts[m].slice(1)} half step${counts[m].slice(1) === '1' ? '' : 's'} from the lit key` : `played ${counts[m]}`}>{counts[m]}</i>}
                 {fingers[m] && !mark && <i className="pk-finger" title={`Finger ${fingers[m]}: ${FINGER_NAMES[fingers[m]]}`}>{fingers[m]}</i>}
                 {names
                     ? <small className="pk-name">{names[pc][0]}{names[pc].length > 1 && <span className="pk-acc">{names[pc].slice(1).replace('𝄪', '♯♯').replace('𝄫', '♭♭')}</span>}{pc === 0 && <sub>{spelledOctave(m, names[pc])}</sub>}</small>
@@ -84,7 +88,8 @@ export default function PracticeKeys({ low = 36, high = 96, exact = [], outline 
             </button>,
         );
     }
-    const shown = { fingers: Object.keys(fingers).length > 0, intervals: sets.exact.size + sets.outline.size > 0, root: sets.root.size > 0, left: sets.left.size > 0, marks: Object.keys(marks).length > 0 };
+    const countValues = Object.values(counts);
+    const shown = { steps: countValues.some((c) => /^[+−]/.test(c)), order: countValues.some((c) => !/^[+−]/.test(c)), fingers: Object.keys(fingers).length > 0, intervals: sets.exact.size + sets.outline.size > 0, root: sets.root.size > 0, left: sets.left.size > 0, marks: Object.keys(marks).length > 0 };
     return <>
         <div className="pk-board" role="group" aria-label="Keyboard">{keys}</div>
         <KeyLegend {...shown} />
@@ -92,8 +97,10 @@ export default function PracticeKeys({ low = 36, high = 96, exact = [], outline 
 }
 
 /** What the marks on the keys mean, for the ones showing. */
-export function KeyLegend({ fingers, intervals, root, left, marks }) {
+export function KeyLegend({ steps, order, fingers, intervals, root, left, marks }) {
     const parts = [];
+    if (steps) parts.push(<span key="s"><i className="pk-count inline">+1</i> <i className="pk-count inline">+2</i>… half steps counted from the lit key, every key black and white: not keys to press, only the count</span>);
+    if (order) parts.push(<span key="o"><i className="pk-count inline">1st</i> <i className="pk-count inline">2nd</i>… the order to play the lit keys in</span>);
     if (fingers) parts.push(<span key="f"><i className="pk-finger inline">1</i>–<i className="pk-finger inline">5</i> which finger: 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger (numbered the same way on both hands)</span>);
     if (intervals) parts.push(<span key="i"><b>R, M3, P5…</b> each lit key's interval from the root (R): M3 a major third, m3 a minor third, P5 a perfect fifth</span>);
     if (root) parts.push(<span key="r"><b>root</b> where the chord or run starts</span>);

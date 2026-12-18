@@ -452,6 +452,24 @@ A4 PDF (about 85 MB, git-ignored) under practice/mutopia/ftp/; the dev and previ
 only go to the site for a missing file; a local `vite build` copies them into dist/. Not yet: a check of the
 Minuet and Für Elise encodings against a printed edition.
 
+**Reworked 2026-12-15 after playing it** (user: punishing, uninspired, inconsistent menus, intervals out of key):
+- One top bar for every drill (Practise, Key, Scale family, Mode, Note names); each drill's own options sit in a
+  panel at the side. Wrong keys in scales are slips you play on through.
+- Scale card: pattern tabs (shift-click to mix), note chips with name and finger, the run on a staff with
+  fingering. Arpeggios on I, I IV V or every degree; triads or sevenths; from root, 3rd, 5th or 7th; straight,
+  broken or Alberti (fingered like songs). The timing strip shows each note early or late against a steady pulse.
+- Intervals: "Stay in the key" (no G♯ in C major; a run climbs by the key's own thirds, C E G B, judged note by
+  note) and "Carry on from the last note" (the next interval starts where you ended, turning round at the edge of
+  C4 to F5). A staff shows this interval and the next, faint, and an "Up next" line names it.
+- Chords: Order "A progression" (I IV V I, pop, doo-wop, ii V I, turnaround, Pachelbel, circle of fifths,
+  12-bar blues), each chord lit in the inversion nearest the one before. A staff and "Up next" show the next
+  chord. Chords on the beat no longer need learning in Wait for me first ("only learned chords" brings it back).
+- No dropdowns: button rows. What to practise sits on each card; the side keeps only Practice (how it runs) and
+  Show (what is drawn). A wrong answer does not change the card's height.
+- The help level is the player's: a Help row on every card picks any level, easier or harder. Three clean
+  answers in a row offer less help, a few misses offer more; the level never changes on its own. Half-step
+  counts and playing order on the keys are square tags, so they are not read as finger numbers.
+
 ## 6. Guitar and bass
 
 Added 2026-12-09. The research rules (section 1), the two tracks, the architecture and the scheduler apply

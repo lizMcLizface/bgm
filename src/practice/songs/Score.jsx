@@ -23,7 +23,7 @@ const STAFF_GAP = 80, SYSTEM = 200, MIN_BAR = 170, LEAD = 90;
  * Draws the song; returns a map from a chord's start (quarter notes) to its SVG elements.
  * @param {HTMLElement} box
  */
-export async function drawScore(box, song, width, { hands = 'both', muted = true, fingers = null } = {}) {
+export async function drawScore(box, song, width, { hands = 'both', muted = true, fingers = null, staves: shown = ['right', 'left'] } = {}) {
     const VF = await loadVexFlow();
     const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet, FretHandFinger, Modifier } = VF;
     box.innerHTML = '';
@@ -31,31 +31,37 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
     const perLine = Math.max(1, Math.floor((width - 20 - LEAD) / MIN_BAR));
     const lines = Math.ceil(bars.length / perLine);
     const renderer = new Renderer(box, Renderer.Backends.SVG);
-    renderer.resize(width, lines * SYSTEM + 10);
+    // one staff (a scale for one hand) or the grand staff
+    const system = shown.length === 2 ? SYSTEM : 120;
+    renderer.resize(width, lines * system + 10);
     const ctx = renderer.getContext();
     const marks = new Map();
     const pending = { right: null, left: null }; // a tie waiting for the next bar
     for (let line = 0; line < lines; line++) {
-        const y = 10 + line * SYSTEM;
+        const y = 10 + line * system;
         const row = bars.slice(line * perLine, (line + 1) * perLine);
         const unit = (width - 20 - LEAD) / perLine;
         let x = 10;
         row.forEach((bar, k) => {
             const w = unit + (k === 0 ? LEAD : 0);
-            const staves = { right: new Stave(x, y, w), left: new Stave(x, y + STAFF_GAP, w) };
-            if (k === 0) {
-                staves.right.addClef('treble').addKeySignature(spec);
-                staves.left.addClef('bass').addKeySignature(spec);
-                if (line === 0) { staves.right.addTimeSignature(`${song.beats}/${song.unit}`); staves.left.addTimeSignature(`${song.beats}/${song.unit}`); }
+            const staves = {};
+            shown.forEach((hand, q) => {
+                const st = staves[hand] = new Stave(x, y + q * STAFF_GAP, w);
+                if (k === 0) {
+                    st.addClef(hand === 'right' ? 'treble' : 'bass').addKeySignature(spec);
+                    if (line === 0) st.addTimeSignature(`${song.beats}/${song.unit}`);
+                }
+                st.setContext(ctx).draw();
+            });
+            if (shown.length === 2) {
+                if (k === 0) {
+                    new StaveConnector(staves.right, staves.left).setType('brace').setContext(ctx).draw();
+                    new StaveConnector(staves.right, staves.left).setType('singleLeft').setContext(ctx).draw();
+                }
+                new StaveConnector(staves.right, staves.left).setType('singleRight').setContext(ctx).draw();
             }
-            staves.right.setContext(ctx).draw(); staves.left.setContext(ctx).draw();
-            if (k === 0) {
-                new StaveConnector(staves.right, staves.left).setType('brace').setContext(ctx).draw();
-                new StaveConnector(staves.right, staves.left).setType('singleLeft').setContext(ctx).draw();
-            }
-            new StaveConnector(staves.right, staves.left).setType('singleRight').setContext(ctx).draw();
             const voices = [], extras = [], drawn = {};
-            for (const hand of ['right', 'left']) {
+            for (const hand of shown) {
                 const items = bar.staves[hand];
                 const notes = items.map((it) => {
                     const n = new StaveNote({ keys: it.keys, duration: `${it.code}${it.rest ? 'r' : ''}`, clef: hand === 'right' ? 'treble' : 'bass', autoStem: !it.rest });
@@ -84,8 +90,10 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                 drawn[hand] = { notes, items, voice };
             }
             Accidental.applyAccidentals(voices, spec);
-            new Formatter().joinVoices([voices[0]]).joinVoices([voices[1]]).formatToStave(voices, staves.right);
-            for (const hand of ['right', 'left']) {
+            const fmt = new Formatter();
+            voices.forEach((v) => fmt.joinVoices([v]));
+            fmt.formatToStave(voices, staves[shown[0]]);
+            for (const hand of shown) {
                 const { notes, items, voice } = drawn[hand];
                 const beams = Beam.generateBeams(notes.filter((n, i) => !items[i].rest && !items[i].triplet));
                 voice.draw(ctx, staves[hand]);
@@ -127,8 +135,10 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
  * @param {Set<number>} [props.missed] - starts of chords missed in this run, drawn red
  * @param {'right'|'left'|'both'} props.hands - the other hand is drawn grey
  * @param {Map<string, Record<number, number>>|null} [props.fingers] - fingerSong's fingering, shown for the hands played
+ * @param {Set<number>|null} [props.other] - starts drawn faint: what comes after (the next interval or chord)
+ * @param {string[]|null} [props.staves] - ['right'] or ['left'] for one staff; the grand staff otherwise
  */
-export default function Score({ song, at, missed, hands, fingers = null }) {
+export default function Score({ song, at, missed, hands, fingers = null, staves = null, other = null }) {
     const box = useRef(null), marks = useRef(new Map());
     const [width, setWidth] = useState(0);
     const [ready, setReady] = useState(0);
@@ -141,15 +151,16 @@ export default function Score({ song, at, missed, hands, fingers = null }) {
     useEffect(() => {
         if (!width) return undefined;
         let live = true;
-        drawScore(box.current, song, width, { hands, fingers }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
+        drawScore(box.current, song, width, { hands, fingers, ...(staves ? { staves } : {}) }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
             .catch((e) => { if (live && box.current) box.current.textContent = `The score could not be drawn: ${e.message}`; });
         return () => { live = false; };
-    }, [song, width, hands, fingers]);
+    }, [song, width, hands, fingers, staves?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         for (const [start, els] of marks.current) {
             for (const el of els) {
                 el.classList.toggle('sc-now', start === at);
                 el.classList.toggle('sc-missed', !!missed?.has(start) && start !== at);
+                el.classList.toggle('sc-ahead', !!other?.has(start) && start !== at);
             }
         }
         const now = marks.current.get(at)?.[0];
@@ -157,6 +168,6 @@ export default function Score({ song, at, missed, hands, fingers = null }) {
             const top = now.getBoundingClientRect().top - box.current.getBoundingClientRect().top + box.current.scrollTop;
             if (top < box.current.scrollTop + 20 || top > box.current.scrollTop + box.current.clientHeight - 120) box.current.scrollTo({ top: Math.max(0, top - 60), behavior: 'smooth' });
         }
-    }, [at, missed, ready]);
+    }, [at, missed, other, ready]);
     return <div className="pr-score" ref={box} />;
 }

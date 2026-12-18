@@ -7,6 +7,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { TIERS } from './chords';
+import { Choice, Toggle } from './Choice.jsx';
 import { slotBeats, createEventLog, describeTiming, summarize } from './runTiming';
 import { createMetronome, heardContextTime } from '../app/session/metronome';
 import { judgeChordSlot } from '../app/session/judge';
@@ -28,7 +29,7 @@ const BEATS_PER_BAR = 4;
  * @param {(summary: object) => void} [props.onRunEnd] - the run's summary (runTiming.js summarize, plus finished and bpm)
  * @param {(prompt: object|null, next: object|null) => void} props.onCue - the chord the keyboard should show, and the one after it (marked with dots)
  */
-export default function TimedRun({ settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd }) {
+export default function TimedRun({ top = null, settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd }) {
     const [running, setRunning] = useState(false);
     const [view, setView] = useState(null); // { beat, current, next, countIn }
     const [results, setResults] = useState([]); // { item, prompt, result, label }
@@ -112,6 +113,7 @@ export default function TimedRun({ settings, onSettings, ensureAudio, stream, de
 
     return (
         <div className={`pr-card timed${last && running ? (last.result.clean ? ' ok' : last.result.ok ? '' : ' miss') : ''}`}>
+            {!running && top}
             <div className="pr-tier">
                 <span>With metronome · {settings.bpm} bpm · a chord every {settings.beatsPerChord} beat{settings.beatsPerChord > 1 ? 's' : ''}</span>
             </div>
@@ -139,9 +141,12 @@ export default function TimedRun({ settings, onSettings, ensureAudio, stream, de
 
             {!running && !summary && <>
                 <div className="pr-prompt long">Chords on the beat</div>
-                <div className="pr-ready">{ready === 0
-                    ? <>No chord of this drill is learned yet. Learn them first in <button className="small" onClick={onLearn}>Wait for me</button>, without time pressure: a chord joins the metronome once it is past the lit-keys level.</>
-                    : <>{ready} of {total} chords are learned well enough for the metronome{ready < total ? <>; the other {total - ready} stay in <button className="small" onClick={onLearn}>Wait for me</button> until they are past the lit-keys level</> : ''}.</>}</div>
+                <div className="pr-ready">
+                    {!settings.learnedOnly ? <>Every chord of the drill comes round, each shown at its own level: the new ones with their keys lit.</>
+                        : ready === 0 ? <>No chord of this drill is learned yet. Learn them first in <button className="small" onClick={onLearn}>Wait for me</button>, or untick "only learned chords".</>
+                        : <>{ready} of {total} chords are learned well enough for the metronome{ready < total ? <>; the other {total - ready} stay in <button className="small" onClick={onLearn}>Wait for me</button> until they are past the lit-keys level</> : ''}.</>}
+                    {' '}<Toggle on={!!settings.learnedOnly} onChange={(v) => onSettings({ learnedOnly: v })} title="On: only chords already past the lit-keys level in Wait for me come round. Off: all of them">only learned chords</Toggle>
+                </div>
                 <div className="pr-help">After a bar of count-in, a chord is due every {settings.beatsPerChord} beat{settings.beatsPerChord > 1 ? 's' : ''}. Each one is judged on its notes, on how close to the beat it lands, and on how tightly its notes are struck together. The next chord is always shown underneath.</div>
             </>}
 
@@ -164,18 +169,9 @@ export default function TimedRun({ settings, onSettings, ensureAudio, stream, de
                     <b>{settings.bpm}</b> bpm
                     <button onClick={() => bpmStep(5)} disabled={running} aria-label="Faster">+</button>
                 </span>
-                <label>Chord every
-                    <select value={settings.beatsPerChord} disabled={running} onChange={(e) => onSettings({ beatsPerChord: +e.target.value })}>
-                        {[1, 2, 4, 8].map((n) => <option key={n} value={n}>{n} beat{n > 1 ? 's' : ''}</option>)}
-                    </select>
-                </label>
-                <label>Run
-                    <select value={settings.runLength} disabled={running} onChange={(e) => onSettings({ runLength: +e.target.value })}>
-                        {[8, 16, 32].map((n) => <option key={n} value={n}>{n} chords</option>)}
-                        <option value={0}>until stopped</option>
-                    </select>
-                </label>
-                <label className="pr-check"><input type="checkbox" checked={settings.click} onChange={(e) => onSettings({ click: e.target.checked })} /> Click</label>
+                <Choice label="Chord every" value={settings.beatsPerChord} disabled={running} options={[1, 2, 4, 8].map((n) => [n, `${n} beat${n > 1 ? 's' : ''}`])} onChange={(v) => onSettings({ beatsPerChord: v })} />
+                <Choice label="Run" value={settings.runLength} disabled={running} options={[[8, '8'], [16, '16'], [32, '32'], [0, 'Until stopped']]} onChange={(v) => onSettings({ runLength: v })} />
+                <Toggle on={!!settings.click} onChange={(v) => onSettings({ click: v })}>Click</Toggle>
             </div>
         </div>
     );

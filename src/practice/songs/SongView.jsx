@@ -14,6 +14,7 @@ import WhatNext from './WhatNext.jsx';
 import { estimateDifficulty, LEVEL_WORDS } from './difficulty';
 import { startRun, runStep, summarizeRun, accompaniment } from './songPlay';
 import Score from './Score.jsx';
+import { Choice, Toggle } from '../Choice.jsx';
 import TimedSong from './TimedSong.jsx';
 import { SPEEDS } from './timedSong';
 import { fingerSong, fingersAt } from './songFingering';
@@ -180,40 +181,27 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
             </div>
             <p className="pr-muted">{[[song.composer, song.note].filter(Boolean).join(' · '), `Level from: ${handDiff.reasons.join(', ')}`].filter(Boolean).join(' — ')}. <i>{song.license[0].toUpperCase() + song.license.slice(1)}.</i></p>
             <div className="pr-song-controls">
-                <label>Hands
-                    <select value={hands} disabled={!hasLeft} onChange={(e) => set({ hands: e.target.value })}>
-                        <option value="right">Right hand</option><option value="left">Left hand</option><option value="both">Both hands</option>
-                    </select>
-                </label>
+                <Choice label="Hands" value={hands} disabled={!hasLeft} onChange={(v) => set({ hands: v })} options={[['right', 'Right'], ['left', 'Left'], ['both', 'Both']]} />
                 <label>Bars
                     <span className="pr-bars">
                         <input type="number" min={1} max={bars} value={from} onChange={(e) => set({ from: +e.target.value || 1 })} />–
                         <input type="number" min={from} max={bars} value={to} onChange={(e) => set({ to: +e.target.value || 0 })} /> of {bars}
                     </span>
                 </label>
-                <label title="Wait: each note waits for you. In time: the notes fall at the tempo against the metronome and are judged on timing">Play
-                    <select value={settings.play} onChange={(e) => set({ play: e.target.value })}>
-                        <option value="wait">Wait for me</option><option value="time">In time</option>
-                    </select>
-                </label>
-                <label>Show
-                    <select value={settings.view} onChange={(e) => set({ view: e.target.value })}>
-                        <option value="both">Score and falling notes</option><option value="roll">Falling notes</option><option value="score">Score only (reading)</option>
-                    </select>
-                </label>
-                <label title="The other hand's part, and in time the whole song, at this speed">Tempo
-                    <select value={settings.speed} onChange={(e) => set({ speed: +e.target.value })}>
-                        {SPEEDS.map((v) => <option key={v} value={v}>{Math.round(v * 100)}% ({Math.round(song.bpm * v)} bpm)</option>)}
-                    </select>
-                </label>
-                <label className="pr-check"><input type="checkbox" checked={settings.light} onChange={(e) => set({ light: e.target.checked })} />Light the keys</label>
-                <label className="pr-check" title="Suggested fingering, worked out for this piece: on the score and on the lit keys. Printed editions may differ"><input type="checkbox" checked={settings.fingers} onChange={(e) => set({ fingers: e.target.checked })} />Fingering</label>
+                <Choice label="Play" value={settings.play} onChange={(v) => set({ play: v })} title="Wait: each note waits for you. In time: the notes fall at the tempo against the metronome and are judged on timing"
+                    options={[['wait', 'Wait for me'], ['time', 'In time']]} />
+                <Choice label="Tempo" value={settings.speed} onChange={(v) => set({ speed: v })} title="The other hand's part, and in time the whole song, at this speed"
+                    options={SPEEDS.map((v) => [v, `${Math.round(v * 100)}%`, `${Math.round(song.bpm * v)} bpm`])} />
+                <Choice label="Show" value={settings.view} onChange={(v) => set({ view: v })}
+                    options={[['both', 'Score + falling notes'], ['roll', 'Falling notes'], ['score', 'Score only', 'For reading practice']]} />
+                <Toggle on={!!settings.light} onChange={(v) => set({ light: v })}>Light the keys</Toggle>
+                <Toggle title="Suggested fingering, worked out for this piece: on the score and on the lit keys. Printed editions may differ" on={!!(settings.fingers)} onChange={(v) => set({ fingers: v })}>Fingering</Toggle>
                 {timed && <>
-                    <label className="pr-check"><input type="checkbox" checked={settings.click} onChange={(e) => set({ click: e.target.checked })} />Click</label>
-                    <label className="pr-check" title="Go round again after each pass"><input type="checkbox" checked={settings.repeat} onChange={(e) => set({ repeat: e.target.checked })} />Repeat</label>
-                    <label className="pr-check" title="After a clean pass, the next one is a notch faster, up to the full tempo"><input type="checkbox" checked={settings.speedUp} disabled={!settings.repeat} onChange={(e) => set({ speedUp: e.target.checked })} />Speed up when clean</label>
+                    <Toggle on={!!(settings.click)} onChange={(v) => set({ click: v })}>Click</Toggle>
+                    <Toggle title="Go round again after each pass" on={!!(settings.repeat)} onChange={(v) => set({ repeat: v })}>Repeat</Toggle>
+                    <Toggle title="After a clean pass, the next one is a notch faster, up to the full tempo" on={!!(settings.speedUp)} disabled={!settings.repeat} onChange={(v) => set({ speedUp: v })}>Speed up when clean</Toggle>
                 </>}
-                <label className="pr-check" title="When you practise one hand, the other hand's notes sound as you go"><input type="checkbox" checked={settings.along} disabled={hands === 'both'} onChange={(e) => set({ along: e.target.checked })} />Other hand plays along</label>
+                <Toggle title="When you practise one hand, the other hand's notes sound as you go" on={!!(settings.along)} disabled={hands === 'both'} onChange={(v) => set({ along: v })}>Other hand plays along</Toggle>
             </div>
             {timed ? <TimedSong song={song} steps={steps} others={others} settings={settings} onSettings={set} ensureAudio={ensureAudio} stream={stream} delays={delays}
                 playNote={playNote} onCue={timedCue} onClock={(c) => setClock(() => c)} onAt={setTimedAt} onMissed={setTimedMissed} onPass={onPass} onLoopBar={loopBar} tonic={tonic} />

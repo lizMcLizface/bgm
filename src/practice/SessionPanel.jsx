@@ -132,7 +132,7 @@ export function SessionClose({ session: s, stats, last, onDone }) {
             <dl className="pr-summary-dl">
                 <div><dt>chords played</dt><dd>{stats.asked}</dd></div>
                 <div><dt>new chords</dt><dd>{s.introduced.size}</dd></div>
-                <div><dt>easier / harder cues</dt><dd>{stats.ups} up · {stats.downs} down</dd></div>
+                <div><dt>help levels changed</dt><dd>{stats.ups} to less help · {stats.downs} to more</dd></div>
                 <div><dt>tempo</dt><dd>{best ? `${best.clean} of ${best.count} clean at ${best.bpm} bpm` : '–'}</dd></div>
                 <div><dt>time playing</dt><dd>{clock(s.active)}</dd></div>
             </dl>

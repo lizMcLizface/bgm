@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, liveCue, octavesFor } from './scales';
+import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, liveCue, octavesFor, arpeggioDegrees, keyFifthsFor, DEFAULT_SC } from './scales';
 
 const names = (midis) => midis.map((m) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][m % 12]).join(' ');
 const C = { tonic: 0, scaleId: 'Major-1', octaves: 1, hands: 'right' };
@@ -109,5 +109,26 @@ describe('scale fingering', () => {
         // the scale in one octave shows each key's finger
         expect(makeScalePrompt({ ...C, pattern: 'scale' }, 1).cue.fingers).toMatchObject({ 60: '1', 64: '3', 65: '1', 71: '4' });
         expect(makeScalePrompt({ ...C, pattern: 'scale' }, 1, { fingers: false }).cue.fingers).toEqual({});
+    });
+});
+
+describe('arpeggios with more to them', () => {
+    it('shapes', () => {
+        expect(arpeggioDegrees({ degree: 0, chord: 3, inv: 0, shape: 'straight' }, 1)).toEqual([0, 2, 4, 7, 4, 2, 0]);
+        const alberti = arpeggioDegrees({ degree: 0, chord: 3, inv: 0, shape: 'alberti' }, 1);
+        expect(alberti.slice(0, 4)).toEqual([0, 4, 2, 4]);
+    });
+    it('the plain arpeggio keeps its old id, others get their own', () => {
+        const at = { tonics: [0], scaleId: 'Major-1' };
+        const [plain] = scaleItems({ ...DEFAULT_SC, patterns: ['arpeggio'] }, at);
+        expect(plain.id).toBe(scaleItems({ ...DEFAULT_SC, patterns: ['arpeggio'], arp: undefined }, at)[0].id);
+        expect(plain.id).not.toMatch(/alberti|broken/);
+        const many = scaleItems({ ...DEFAULT_SC, patterns: ['arpeggio'], arp: { ...DEFAULT_SC.arp, degrees: 'all', chord: 4 } }, at);
+        expect(many).toHaveLength(7);
+        expect(new Set(many.map((i) => i.id)).size).toBe(7);
+    });
+    it('key signatures', () => {
+        expect(keyFifthsFor(7, 'Major-1')).toBe(1);
+        expect(keyFifthsFor(9, 'Major-6')).toBe(0);
     });
 });

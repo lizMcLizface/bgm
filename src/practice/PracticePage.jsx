@@ -1,8 +1,8 @@
 // /practice: piano practice from a MIDI keyboard (docs/PIANO_PRACTICE_PLAN.md, phase 0).
 // The diatonic chord drill: each chord of a key is asked at its own tier of the cue ladder (lit keys, chord in
-// one octave, build from the root, note names, chord symbol, numeral in the key). Three clean answers in a
-// row step an item up, two misses in its last four step it down. "Hint" drops one tier for this prompt only,
-// and that answer does not count toward the streak. A miss is retried at once: only the first try is scored.
+// one octave, build from the root, note names, chord symbol, numeral in the key). The level is the player's: the
+// Help buttons on each card pick any level; three clean answers in a row offer less help, two misses in the last
+// four offer more (mastery.js), never a silent change. A miss is retried at once: only the first try is scored.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PracticeKeys from './PracticeKeys';
@@ -12,15 +12,20 @@ import LessonView from './LessonView.jsx';
 import ScaleView from './ScaleView.jsx';
 import IntervalDrill from './IntervalDrill.jsx';
 import { lessonPages, lessonQueue, introduced, LESSON_BATCH, intervalPages, INTERVALS } from './lessons';
-import { DEFAULT_IV, IV_TIERS, IV_MAX, HOWS, intervalItems } from './intervals';
+import { DEFAULT_IV, IV_TIERS, IV_MAX, HOWS, WALKS, intervalItems } from './intervals';
 import { DEFAULT_SC, SC_TIERS, SC_MAX, PATTERNS, HANDS, scaleItems } from './scales';
 import ScaleDrill from './ScaleDrill.jsx';
 import SongView from './songs/SongView.jsx';
 import SongRoll from './songs/SongRoll.jsx';
+import ChordStaff from './ChordStaff.jsx';
+import ChordBar from './ChordBar.jsx';
+import HelpLevels from './HelpLevels.jsx';
+import { Choice, Toggle } from './Choice.jsx';
 import { SessionPanel, SessionClose } from './SessionPanel.jsx';
 import { planSession, recallQueue, learnPool, NEW_PER_SESSION, addToLog, BLOCKS } from './sessionPlan';
+import { PROGRESSIONS, progressionItem, itemKeys } from './chords';
 import { DRILL_FAMILIES, modeLabel, splitScaleId, TIERS, MAX_TIER, drillItems, makePrompt, describeChord, keyName, keyboardNames, spelledOctave, FIFTHS, shapeId, leftKey, INVERSION_SHORT, inversionOrder, figuredNumeral } from './chords';
-import { nextItem, shownTier, readyForTempo, itemView, itemViews, applyAnswer, migrateRecords, recordAnswer, newRecord } from './mastery';
+import { pickItemTier, setTier, dismissOffer, nextItem, shownTier, readyForTempo, itemView, itemViews, applyAnswer, migrateRecords, recordAnswer, newRecord } from './mastery';
 import { createNoteStream } from '../app/session/noteStream';
 import { startChordAttempt, chordAttemptStep } from '../app/session/judge';
 import { LabMidi, bindLabKeyboard, mapVelocity } from '../labs/input';
@@ -98,7 +103,9 @@ export default function PracticePage() {
     // with "Lessons first" off, every chord is asked at once; its lesson stays in the Lessons tab
     const ready = useMemo(() => (drill.lessonsFirst ? items.filter((i) => introduced(i, taught, records)) : items), [items, taught, records, drill.lessonsFirst]);
     const waiting = useMemo(() => lessonQueue(items, taught, records), [items, taught, records]);
-    live.current = { drill, records, current, attempt, feedback, items, views, ready, lesson, view };
+    const [upNext, setUpNext] = useState(null); // the chord after this one, shown under it (not in sessions or quizzes)
+    const prog = useRef({ pos: 0 }); // how far round the progression the drill has gone
+    live.current = { drill, records, current, attempt, feedback, items, views, ready, lesson, view, upNext };
 
     useEffect(() => save({ drill, records, log, lessons: taught }), [drill, records, log, taught]);
 
@@ -112,17 +119,31 @@ export default function PracticePage() {
         setCurrent(item ? { item, hints: 0, scored: false } : null);
         setAttempt(null); setFeedback(null);
     }, []);
+    // the chord after `last`: round the progression, or by the order setting
+    const pick = useCallback((last) => {
+        const { drill: d, items: list, ready: r, views: v } = live.current;
+        if (d.order === 'progression') return progressionItem(list, d.progression, prog.current.pos++, last ? itemKeys(last).right : null);
+        return nextItem(r, v, last?.id ?? null, d.order);
+    }, []);
     const askNext = useCallback(() => {
-        const { items: list, current: cur, drill: d } = live.current;
+        const { items: list, current: cur } = live.current;
         if (sess.current) { sessionFns.current.next(cur?.item.id ?? null); return; }
         while (quiz.current.length) {
             const id = quiz.current.shift(), item = list.find((i) => i.id === id);
             if (item) { ask(item); return; }
         }
-        ask(nextItem(live.current.ready, live.current.views, cur?.item.id ?? null, d.order));
-    }, [ask]);
+        const item = live.current.upNext ?? pick(cur?.item ?? null);
+        ask(item);
+        const after = item ? pick(item) : null;
+        live.current.upNext = after;
+        setUpNext(after);
+    }, [ask, pick]);
     // a new drill starts from its first item
-    useEffect(() => { ask(nextItem(live.current.ready, live.current.views, null, live.current.drill.order)); }, [items, ask]);
+    useEffect(() => {
+        prog.current.pos = 0;
+        const first = pick(null), after = first ? pick(first) : null;
+        ask(first); live.current.upNext = after; setUpNext(after);
+    }, [items, drill.order, drill.progression, ask, pick]);
     // the first lesson done in a drill with none before: start asking
     useEffect(() => { if (!live.current.current && !lesson && ready.length && !sess.current) askNext(); }, [ready.length, lesson, askNext]);
 
@@ -256,8 +277,12 @@ export default function PracticePage() {
     const nextTimedPrompt = useCallback((lastId) => {
         const { items: list, records: recs, drill: d } = live.current;
         const v = itemViews(list, recs, d.startTier);
-        const ready = list.filter((i) => readyForTempo(v[i.id]));
-        const item = nextItem(ready, v, lastId, d.order);
+        // only chords learned in Wait for me, when asked for (user, 2026-12-15: not a requirement any more)
+        const ready = d.timed.learnedOnly ? list.filter((i) => readyForTempo(v[i.id])) : list;
+        const item = d.order === 'progression'
+            ? progressionItem(ready, d.progression, prog.current.pos++, prog.current.lastTimed ? itemKeys(prog.current.lastTimed).right : null)
+            : nextItem(ready, v, lastId, d.order);
+        prog.current.lastTimed = item;
         if (!item) return null; // every chord has dropped back to lit keys: the run ends
         return { item, prompt: makePrompt(item, shownTier(v[item.id], 0)) };
     }, []);
@@ -283,6 +308,16 @@ export default function PracticePage() {
     };
     const onIvAnswer = useCallback(answerOn('iv', IV_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
     const onScAnswer = useCallback(answerOn('sc', SC_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
+    // the player picks a level for an interval or a pattern (null: the offer waved away)
+    const tierOn = (key, maxTier) => (item, tier) => {
+        const recs = live.current.records, start = Math.min(live.current.drill[key].startTier ?? 0, maxTier), rec = recs[item.id] ?? newRecord(start);
+        const next = { ...recs, [item.id]: tier == null ? dismissOffer(rec) : setTier(rec, tier) };
+        if (tier != null && tier !== rec.tier) setSession((st) => ({ ...st, ups: st.ups + (tier > rec.tier), downs: st.downs + (tier < rec.tier) }));
+        live.current.records = next;
+        setRecords(next);
+    };
+    const onIvTier = useCallback(tierOn('iv', IV_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
+    const onScTier = useCallback(tierOn('sc', SC_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
     const [scCue, setScCue] = useState({});
     const setSc = (patch) => setDrill((d) => ({ ...d, sc: { ...d.sc, ...patch } }));
     const scMode = drill.kind === 'scales', chordMode = drill.kind === 'chords', songMode = drill.kind === 'songs';
@@ -384,8 +419,12 @@ export default function PracticePage() {
     const inSession = sess.current, block = inSession?.blocks[inSession.index];
 
     // ---- controls ---------------------------------------------------------------------------------------
-    const hint = () => { if (!current || !prompt || prompt.tier === 0 || block?.id === 'recall') return; setCurrent({ ...current, hints: current.hints + 1 }); setAttempt(null); setFeedback(null); };
+    // the player's own level for this chord (null: the offer waved away)
+    const countPick = (from, to) => { if (to != null && to !== from) setSession((st) => ({ ...st, ups: st.ups + (to > from), downs: st.downs + (to < from) })); };
+    const pickChordTier = (tier) => { if (!current) return; countPick(itemView(live.current.records, current.item, drill.startTier).tier, tier); const next = pickItemTier(live.current.records, current.item, tier, drill.startTier); live.current.records = next; setRecords(next); setAttempt(null); setFeedback(null); };
     const setD = (patch) => setDrill((d) => ({ ...d, ...patch }));
+    // the chord bar: leaving metronome mode drops its cue
+    const setChordDrill = (patch) => { if ('play' in patch) setTimedCue(null); setD(patch); };
     const { family, mode } = splitScaleId(drill.scaleId);
     const resetProgress = () => {
         if (scMode) {
@@ -414,6 +453,8 @@ export default function PracticePage() {
     const scaleTonic = current?.item.tonic ?? (drill.tonic === 'all' ? 0 : drill.tonic);
     const result = feedback?.result;
     const chord = showing?.chord;
+    // the chord after this one, at its own level (only outside sessions and lesson quizzes)
+    const nextShown = useMemo(() => (upNext && !inSession && !quiz.current.length ? makePrompt(upNext, shownTier(itemView(records, upNext, drill.startTier), 0)) : null), [upNext, inSession, records, drill.startTier]); // eslint-disable-line react-hooks/exhaustive-deps
     // every key's name in the current key and scale: on the keys and in the feedback, so the two always agree
     const namesTonic = (page ? lesson.items.find((i) => i.id === page.id)?.tonic ?? lesson.items[0]?.tonic : null) ?? (timed ? timedCue?.item.tonic : null) ?? (ivMode ? null : scMode ? scCue.tonic : songMode ? songCue.tonic : current?.item.tonic) ?? (drill.tonic === 'all' ? 0 : drill.tonic);
     // one array per key and scale: the interval drill's prompts depend on it, so a new array each render would loop
@@ -430,133 +471,22 @@ export default function PracticePage() {
                 </div>
             </header>
 
-            <fieldset className="pr-drill" disabled={!!inSession} title={inSession ? 'The drill is fixed while a session runs' : undefined}>
-                <label title="Chords of a key, the intervals they are built from, or the key's scale in patterns">Practise
-                    <select value={drill.kind} onChange={(e) => { setD({ kind: e.target.value }); setLesson(null); setView('drill'); }}>
-                        <option value="chords">Chords</option><option value="intervals">Intervals</option><option value="scales">Scales</option><option value="songs">Songs</option>
-                    </select>
-                </label>
+            <fieldset className="pr-drill rows" disabled={!!inSession} title={inSession ? 'The drill is fixed while a session runs' : undefined}>
+                <em>Practise</em>
+                <span className="pr-practise"><Choice value={drill.kind} onChange={(v) => { setD({ kind: v }); setLesson(null); setView('drill'); }}
+                    options={[['chords', 'Chords', 'The chords of a key'], ['intervals', 'Intervals', 'The two-note steps chords are built from'], ['scales', 'Scales', 'The key\'s scale in patterns and arpeggios'], ['songs', 'Songs', 'Pieces with notation']]} /></span>
                 {!songMode && <>
-                <label>Key
-                    <select value={drill.tonic} onChange={(e) => setD({ tonic: e.target.value === 'all' ? 'all' : +e.target.value })}>
-                        {FIFTHS.map((pc) => <option key={pc} value={pc}>{keyName(pc, drill.scaleId).split(' ')[0]}</option>)}
-                        <option value="all">All keys (circle of fifths)</option>
-                    </select>
-                </label>
-                <label title="The scale family: its seven modes share the same notes from different starting points">Scale family
-                    <select value={family} onChange={(e) => setD({ scaleId: `${e.target.value}-${mode}` })}>
-                        {DRILL_FAMILIES.map((f) => <option key={f.family} value={f.family}>{f.family}</option>)}
-                    </select>
-                </label>
-                <label>Mode
-                    <select value={drill.scaleId} onChange={(e) => setD({ scaleId: e.target.value })}>
-                        {DRILL_FAMILIES.find((f) => f.family === family).modes.map((m, i) => <option key={m.id} value={m.id}>{i + 1} · {modeLabel(m.id)}</option>)}
-                    </select>
-                </label>
-                {scMode ? <>
-                    <div className="pr-ivpick">Patterns
-                        <span className="pr-chips">
-                            {Object.entries(PATTERNS).map(([id, p]) => {
-                                const on = drill.sc.patterns.includes(id);
-                                return <button key={id} className={`pr-chip${on ? ' on' : ''}`} title={p.text}
-                                    onClick={() => setSc({ patterns: on ? drill.sc.patterns.filter((x) => x !== id) : [...drill.sc.patterns, id] })}>{p.label}</button>;
-                            })}
-                        </span>
-                    </div>
-                    <label title="Contrary motion is kept to one octave so both hands stay on the keyboard">Range
-                        <select value={drill.sc.hands === 'contrary' ? 1 : drill.sc.octaves} disabled={drill.sc.hands === 'contrary'} onChange={(e) => setSc({ octaves: +e.target.value })}>
-                            <option value={1}>1 octave</option><option value={2}>2 octaves</option>
-                        </select>
-                    </label>
-                    <label className="pr-check" title="Fingers worked out for each key, pattern and hand: written in the card and shown on the keys">
-                        <input type="checkbox" checked={drill.sc.fingers !== false} onChange={(e) => setSc({ fingers: e.target.checked })} />
-                        Fingering
-                    </label>
-                    <label className="pr-check" title="Off: a wrong key is marked and counted, and the run waits for the right one. On: a wrong key ends the run and you start from the top">
-                        <input type="checkbox" checked={!!drill.sc.strict} onChange={(e) => setSc({ strict: e.target.checked })} />
-                        Start over after a wrong key
-                    </label>
-                    <label>Hands
-                        <select value={drill.sc.hands} onChange={(e) => setSc({ hands: e.target.value })}>
-                            {Object.entries(HANDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                        </select>
-                    </label>
-                </> : ivMode ? <>
-                    {/* a div, not a label: a label would pass a click on its text to the first chip */}
-                    <div className="pr-ivpick">Intervals
-                        <span className="pr-chips">
-                            {Object.entries(INTERVALS).map(([n, iv]) => {
-                                const on = drill.iv.intervals.includes(+n);
-                                return <button type="button" key={n} className={on ? 'on' : ''} title={`${iv.name}, ${n} half step${n > 1 ? 's' : ''}`}
-                                    onClick={() => setIv({ intervals: on ? drill.iv.intervals.filter((x) => x !== +n) : [...drill.iv.intervals, +n] })}>{iv.label}</button>;
-                            })}
-                        </span>
-                    </div>
-                    <label>Direction
-                        <select value={drill.iv.dir} onChange={(e) => setIv({ dir: e.target.value })}>
-                            <option value="up">Up</option><option value="down">Down</option><option value="both">Up and down</option>
-                        </select>
-                    </label>
-                    <label title={Object.values(HOWS).map((h) => `${h.label}: ${h.text}`).join(' ')}>How
-                        <select value={drill.iv.how} onChange={(e) => setIv({ how: e.target.value })}>
-                            {Object.entries(HOWS).map(([id, h]) => <option key={id} value={id}>{h.label}</option>)}
-                        </select>
-                    </label>
-                    <label title="The key's notes: every start note belongs to the key and mode above (the other note may not). All twelve: any key">Start notes
-                        <select value={drill.tonic === 'all' ? 'all' : drill.iv.from} disabled={drill.tonic === 'all'} onChange={(e) => setIv({ from: e.target.value })}>
-                            <option value="key">The key's notes</option><option value="all">All twelve</option>
-                        </select>
-                    </label>
-                </> : <>
-                <label title="Any: every voicing and inversion counts. Named: each chord is asked in root position and each inversion, in close position with the named note lowest">Inversions
-                    <select value={drill.inversions} onChange={(e) => setD({ inversions: e.target.value })}>
-                        <option value="any">Any voicing</option><option value="named">Named inversions</option>
-                    </select>
-                </label>
-                <label title="None: one hand, any keys. Root: the left hand plays the chord's root as the lowest note and the right hand plays the chord above it. Slash bass (with named inversions): the left hand plays the inversion's lowest note, so C/E has E in the left hand">Left hand
-                    <select value={drill.leftHand === 'bass' && drill.inversions !== 'named' ? 'root' : drill.leftHand} onChange={(e) => setD({ leftHand: e.target.value })}>
-                        <option value="none">None</option><option value="root">Root below</option>
-                        {drill.inversions === 'named' && <option value="bass">Slash bass below</option>}
-                    </select>
-                </label>
-                <label>Chords
-                    <select value={drill.size} onChange={(e) => setD({ size: +e.target.value })}>
-                        <option value={3}>Triads</option><option value={4}>Sevenths</option>
-                    </select>
-                </label>
+                    <em>Key</em>
+                    <Choice value={drill.tonic} onChange={(v) => setD({ tonic: v })}
+                        options={[...FIFTHS.map((pc) => [pc, keyName(pc, drill.scaleId).split(' ')[0]]), ['all', 'All keys', 'Round the circle of fifths']]} />
+                    <em>Scale</em>
+                    <span className="pr-scale-row">
+                        <Choice value={family} onChange={(v) => setD({ scaleId: `${v}-${mode}` })} options={DRILL_FAMILIES.map((f) => [f.family, f.family])}
+                            title="The scale family: its seven modes share the same notes from different starting points" />
+                        <Choice value={drill.scaleId} onChange={(v) => setD({ scaleId: v })}
+                            options={DRILL_FAMILIES.find((f) => f.family === family).modes.map((m, k) => [m.id, modeLabel(m.id), `Mode ${k + 1}`])} />
+                    </span>
                 </>}
-                <label>Order
-                    <select value={drill.order} onChange={(e) => setD({ order: e.target.value })}>
-                        <option value="order">In order</option><option value="mixed">Mixed</option>
-                    </select>
-                </label>
-                {chordMode && <label title="Wait: each chord waits for you. With metronome: chords come on the beat and are judged on timing too">Play
-                    <select value={drill.play} onChange={(e) => { setD({ play: e.target.value }); setTimedCue(null); }}>
-                        <option value="wait">Wait for me</option><option value="timed">With metronome</option>
-                    </select>
-                </label>}
-                {scMode ? <label title="The tier a pattern starts at the first time it is asked">New patterns start at
-                    <select value={drill.sc.startTier ?? 0} onChange={(e) => setSc({ startTier: +e.target.value })}>
-                        {SC_TIERS.map((t, i) => <option key={t.id} value={i}>{t.label}</option>)}
-                    </select>
-                </label> : ivMode ? <label title="The tier an interval starts at the first time it is asked">New intervals start at
-                    <select value={drill.iv.startTier ?? 0} onChange={(e) => setIv({ startTier: +e.target.value })}>
-                        {IV_TIERS.map((t, i) => <option key={t.id} value={i}>{t.label}</option>)}
-                    </select>
-                </label> : <label title="The tier a chord starts at the first time it is asked">New chords start at
-                    <select value={drill.startTier} onChange={(e) => setD({ startTier: +e.target.value })}>
-                        {TIERS.map((t, i) => <option key={t.id} value={i}>{t.label}</option>)}
-                    </select>
-                </label>}
-                </>}
-                <label className="pr-check" title="Every key named as the current key and scale spell it (D♯ or E♭, F𝄪 ...)">
-                    <input type="checkbox" checked={drill.names} onChange={(e) => setD({ names: e.target.checked })} />
-                    Note names on the keys
-                </label>
-                {!songMode && <label className="pr-check" title="On: a chord or interval is asked only after its lesson. Off: everything is asked straight away, and the lessons stay in the Lessons tab">
-                    <input type="checkbox" checked={drill.lessonsFirst} onChange={(e) => setD({ lessonsFirst: e.target.checked })} />
-                    Lessons first
-                </label>}
             </fieldset>
 
             <nav className="pr-tabs">
@@ -578,14 +508,15 @@ export default function PracticePage() {
                 view === 'delay' && !inSession ? <div className="pr-card"><DelayCheck ensureAudio={startAudio} stream={stream} delays={delays} onDelays={changeDelays} /></div> :
                 view === 'scale' && !inSession ? <ScaleView tonic={scaleTonic} scaleId={drill.scaleId} size={drill.size} onCue={setScaleCue} onSound={sound} /> :
                 songMode && !inSession ? <SongView stream={stream} onCue={setSongCue} onRoll={setSongRoll} playNote={playNote} ensureAudio={startAudio} delays={delays} /> :
-                scMode && !inSession ? <ScaleDrill settings={drill.sc} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} stream={stream} onCue={setScCue} /> :
-                ivMode && !inSession ? <IntervalDrill settings={drill.iv} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} startTier={drill.iv.startTier ?? 0}
+                scMode && !inSession ? <ScaleDrill settings={drill.sc} onSettings={setSc} onTier={onScTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} stream={stream} onCue={setScCue} /> :
+                ivMode && !inSession ? <IntervalDrill settings={drill.iv} onSettings={setIv} onTier={onIvTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} startTier={drill.iv.startTier ?? 0}
                     records={records} taught={taught} lessonsFirst={drill.lessonsFirst} onAnswer={onIvAnswer} onLesson={startIntervalLesson} stream={stream} names={keyNames} onCue={setIvCue} /> :
                 block?.id === 'close' ? <SessionClose session={inSession} stats={session} last={log.sessions?.[0]} onDone={finishSession} /> :
                 timed ? <TimedRun settings={drill.timed} onSettings={(patch) => setD({ timed: { ...drill.timed, ...patch } })} ensureAudio={startAudio} stream={stream} delays={delays}
-                    nextPrompt={nextTimedPrompt} onAnswer={onTimedAnswer} onCue={onTimedCue}
-                    ready={items.filter((i) => readyForTempo(views[i.id])).length} total={items.length} onLearn={() => (inSession ? advance(inSession) : setD({ play: 'wait' }))} onRunning={onTempoRunning} onRunEnd={onTempoRunEnd} /> :
+                    nextPrompt={nextTimedPrompt} onAnswer={onTimedAnswer} onCue={onTimedCue} top={!block && <ChordBar drill={drill} onChange={setChordDrill} disabled={!!inSession} />}
+                    ready={drill.timed.learnedOnly ? items.filter((i) => readyForTempo(views[i.id])).length : items.length} total={items.length} onLearn={() => (inSession ? advance(inSession) : setD({ play: 'wait' }))} onRunning={onTempoRunning} onRunEnd={onTempoRunEnd} /> :
                 <div className={`pr-card${result ? (result.ok ? ' ok' : ' miss') : ''}`}>
+                    {!block && <ChordBar drill={drill} onChange={setChordDrill} disabled={!!inSession} />}
                     {!showing && !ready.length && waiting.length > 0 && <div className="pr-empty">
                         <div className="pr-prompt long">New chords start with a lesson</div>
                         <p className="pr-lesson-text">Each chord is introduced first: what it is, how it is fingered, where it sits in the key, and playing it once. Then the drill asks for it, with the keys lit at first.</p>
@@ -593,14 +524,15 @@ export default function PracticePage() {
                     </div>}
                     {showing && <>
                         {block && <div className="pr-block"><b>{BLOCKS[block.id].label}</b> {BLOCKS[block.id].text}</div>}
-                        <div className="pr-tier">
-                            <span>{TIERS[showing.tier].label}{showing.cue.inversion ? ` · ${showing.cue.inversion}` : ''}</span>
-                            {current?.hints > 0 && <em>hint · this answer does not count toward the streak</em>}
-                        </div>
+                        <HelpLevels tiers={TIERS} value={showing.tier} offer={record?.offer} how={showing.cue.inversion ?? ''} disabled={block?.id === 'recall'}
+                            onPick={(t) => pickChordTier(t)} onDismiss={() => pickChordTier(null)} />
                         <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
                         {showing.cue.text && <div className="pr-sub">{showing.cue.text}</div>}
                         {showing.cue.hands && <div className="pr-sub pr-hands">{showing.cue.hands}</div>}
-                        {!result?.ok && <div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>}
+                        {drill.sheet !== false && showing.tier <= 3 && <ChordStaff now={itemKeys(showing.item)} next={nextShown && nextShown.tier <= 3 ? itemKeys(nextShown.item) : null} tonic={showing.item.tonic} scaleId={showing.item.scaleId} />}
+                        {nextShown && <div className="pr-next-up"><em>Up next</em> {nextShown.tier <= 2 ? `${nextShown.chord.numeral} · ${nextShown.chord.symbol}${nextShown.item.inv ? `/${nextShown.chord.names[nextShown.item.inv]}` : ''}` : nextShown.cue.title}{drill.order === 'progression' ? ` · ${PROGRESSIONS[drill.progression ?? 'I-IV-V-I'].label}` : ''}</div>}
+                        <div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>
+                        <div className="pr-slot">
                         {!result && <div className="pr-help">{showing.cue.help}</div>}
                         {result && (
                             <div className="pr-result">
@@ -617,19 +549,38 @@ export default function PracticePage() {
                                     {' · play it again'}
                                 </span>}
                                 {result.ok && <span className="pr-detail">let go of the keys for the next chord</span>}
-                                {feedback.change === 'up' && <span className="pr-change up">Up a tier: next time {TIERS[Math.min(MAX_TIER, record.tier)].label.toLowerCase()}</span>}
-                                {feedback.change === 'down' && <span className="pr-change down">Down a tier: next time {TIERS[record.tier].label.toLowerCase()}</span>}
                             </div>
                         )}
+                        </div>
                         <div className="pr-actions">
-                            <button onClick={hint} disabled={!prompt || prompt.tier === 0 || !!result?.ok || block?.id === 'recall'}>Hint (easier cue)</button>
                             <button onClick={askNext}>Skip</button>
                             {!inSession && waiting.length > 0 && <button className="small pr-more" onClick={() => startLesson(waiting.slice(0, LESSON_BATCH))}>{waiting.length} new chord{waiting.length > 1 ? 's' : ''} waiting: lesson</button>}
                         </div>
                     </>}
                 </div>}
 
-                <aside className="pr-side">
+                <aside className="pr-side groups">
+                    {!songMode && <fieldset className="pr-group" disabled={!!inSession} title={inSession ? 'The drill is fixed while a session runs' : undefined}>
+                        <h3>Practice</h3>
+                        {!chordMode && <Choice label="Order" value={drill.order === 'order' ? 'order' : 'mixed'} onChange={(v) => setD({ order: v })}
+                            options={[['order', 'In order'], ['mixed', 'Mixed', 'The ones you miss come round more often']]} />}
+                        {ivMode && <Choice label="Range" value={drill.iv.range ?? 'home'} onChange={(v) => setIv({ range: v })} options={Object.entries(WALKS).map(([id, w]) => [id, w.label, w.text])}
+                            title="Where the intervals stay: a chain that would go past the edge goes on from the same note an octave back" />}
+                        {ivMode && <Toggle on={drill.iv.walk !== false} onChange={(v) => setIv({ walk: v })} title="The next interval starts on the note the last one ended on; past the top or bottom, on that note an octave back">Carry on from the last note</Toggle>}
+                        {scMode && <Toggle on={!!drill.sc.strict} onChange={(v) => setSc({ strict: v })} title="Off: a wrong key is marked and counted, and you play on. On: a wrong key ends the run and you start from the top">Start over after a wrong key</Toggle>}
+                        {!scMode && <Toggle on={drill.lessonsFirst} onChange={(v) => setD({ lessonsFirst: v })} title="On: a chord or interval is asked only after its lesson. Off: everything is asked straight away">Lessons first</Toggle>}
+                        {scMode ? <Choice wrap label="New patterns start at" value={drill.sc.startTier ?? 0} onChange={(v) => setSc({ startTier: v })} options={SC_TIERS.map((t, k) => [k, t.label, t.help])} />
+                            : ivMode ? <Choice wrap label="New intervals start at" value={drill.iv.startTier ?? 0} onChange={(v) => setIv({ startTier: v })} options={IV_TIERS.map((t, k) => [k, t.label, t.help])} />
+                            : <Choice wrap label="New chords start at" value={drill.startTier} onChange={(v) => setD({ startTier: v })} options={TIERS.map((t, k) => [k, t.label, t.help])} />}
+                    </fieldset>}
+                    <div className="pr-group">
+                        <h3>Show</h3>
+                        <Toggle on={drill.names} onChange={(v) => setD({ names: v })} title="Every key named as the current key and scale spell it (D♯ or E♭, F𝄪 ...)">Note names on the keys</Toggle>
+                        {chordMode && <Toggle on={drill.sheet !== false} onChange={(v) => setD({ sheet: v })} title="The chord asked for, and the next one, on a staff">Staff</Toggle>}
+                        {ivMode && <Toggle on={drill.iv.sheet !== false} onChange={(v) => setIv({ sheet: v })} title="This interval and the next on a staff">Staff</Toggle>}
+                        {scMode && <Toggle on={drill.sc.sheet !== false} onChange={(v) => setSc({ sheet: v })} title="The run on a staff, the note due now in colour">Staff</Toggle>}
+                        {scMode && <Toggle on={drill.sc.fingers !== false} onChange={(v) => setSc({ fingers: v })} title="Fingers worked out for each key, pattern and hand: in the notes, on the staff and on the keys">Fingering</Toggle>}
+                    </div>
                     <SessionPanel session={inSession} log={log} records={records} onStart={chordMode ? startSession : null} onNext={() => advance(inSession)} onEnd={endSession}
                         state={{ drill, records, log, lessons: taught }} onRestore={(data) => { if (data.drill) setDrill(mergeDrill(data.drill)); setRecords(migrateRecords(data.records)); setLog(data.log ?? {}); setTaught(loadTaught(data)); }} />
                     {chordMode && <h2>This drill</h2>}
@@ -641,7 +592,7 @@ export default function PracticePage() {
             </main>
 
             {songMode && songRoll && view === 'drill' && !lesson && !inSession && <SongRoll song={songRoll.song} hands={songRoll.hands} at={songRoll.at} clock={songRoll.clock} />}
-            <PracticeKeys names={drill.names ? keyNames : null} chordRoot={cue.chordRoot ?? (timed ? timedCue?.chord.root : chord?.root) ?? 0} tonic={(timed ? timedCue?.item.tonic : ivMode ? null : scMode ? scCue.tonic : songMode ? songCue.tonic : current?.item.tonic) ?? scaleTonic} exact={cue.exact} outline={cue.outline} dim={cue.dim} root={cue.root} left={cue.left ?? []} fingers={cue.fingers ?? {}} held={held} marks={timed || page || view !== 'drill' ? {} : ivMode || scMode || songMode ? cue.marks ?? {} : feedback?.marks ?? {}} next={timed && timedNext && timedNext.tier <= 2 ? [...timedNext.cue.exact, ...timedNext.cue.outline, ...timedNext.cue.root] : []} onDown={screenDown} onUp={screenUp} />
+            <PracticeKeys names={drill.names ? keyNames : null} chordRoot={cue.chordRoot ?? (timed ? timedCue?.chord.root : chord?.root) ?? 0} tonic={(timed ? timedCue?.item.tonic : ivMode ? null : scMode ? scCue.tonic : songMode ? songCue.tonic : current?.item.tonic) ?? scaleTonic} exact={cue.exact} outline={cue.outline} dim={cue.dim} root={cue.root} left={cue.left ?? []} fingers={cue.fingers ?? {}} counts={cue.counts ?? {}} held={held} marks={timed || page || view !== 'drill' ? {} : ivMode || scMode || songMode ? cue.marks ?? {} : feedback?.marks ?? {}} next={timed && timedNext && timedNext.tier <= 2 ? [...timedNext.cue.exact, ...timedNext.cue.outline, ...timedNext.cue.root] : []} onDown={screenDown} onUp={screenUp} />
             <p className="pr-foot">Play on a MIDI keyboard, click the keys, or use the computer keys (A W S E D F T G Y H U J K, Z / X for the octave).</p>
         </div>
     );

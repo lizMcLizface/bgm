@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { modalNumeral, DRILL_FAMILIES, modeLabel, splitScaleId, describeChord, homeVoicing, makePrompt, drillItems, keyName, itemId, parseItemId, keyboardNames, spelledOctave, TIERS, MAX_TIER, shapeId, inversionVoicing, figuredNumeral } from './chords';
-import { newRecord, recordAnswer, nextItem, shownTier, readyForTempo, STEP_UP, SHAPE_TOP, itemView, applyAnswer, migrateRecords } from './mastery';
+import { setTier, dismissOffer, pickItemTier, newRecord, recordAnswer, nextItem, shownTier, readyForTempo, STEP_UP, SHAPE_TOP, itemView, applyAnswer, migrateRecords } from './mastery';
 import { compareChord } from '../app/session/judge';
 
 const D = 2;
@@ -104,8 +104,8 @@ describe('drill items', () => {
     });
 });
 
-describe('mastery', () => {
-    const opts = { maxTier: MAX_TIER, now: 1 };
+describe('mastery, the old automatic steps (auto)', () => {
+    const opts = { maxTier: MAX_TIER, now: 1, auto: true };
     const answer = (r, a) => recordAnswer(r, a, opts);
     it(`steps up after ${STEP_UP} clean answers in a row`, () => {
         let r = newRecord(), change;
@@ -150,7 +150,7 @@ describe('shape and context layers', () => {
     const cInG = drillItems({ tonic: 7, scaleId: 'Major-1', size: 3 })[3]; // C as IV
     const cInDDorian = drillItems({ tonic: 2, scaleId: 'Major-2', size: 3 })[6]; // C as ♭VII
     const clean = { ok: true, clean: true };
-    const answerN = (records, item, n, a = clean) => { for (let i = 0; i < n; i++) records = applyAnswer(records, item, a).records; return records; };
+    const answerN = (records, item, n, a = clean) => { for (let i = 0; i < n; i++) records = applyAnswer(records, item, a, { auto: true }).records; return records; };
     it('the same chord in any key or mode is one shape', () => {
         expect(shapeId(cInC)).toBe('shape|0.4.7');
         expect(shapeId(cInG)).toBe(shapeId(cInC));
@@ -277,5 +277,40 @@ describe('left hand', () => {
         expect(q.cue.title).toBe('C/E');
         expect(compareChord(q.target, [40, 64, 67, 72]).match).toBe(true);
         expect(compareChord(q.target, [36, 64, 67, 72])).toMatchObject({ match: false, lowHand: 0 });
+    });
+});
+
+describe('the level is the player\'s: offers, never silent changes', () => {
+    const opts = { maxTier: MAX_TIER, now: 1 };
+    const answer = (r, a) => recordAnswer(r, a, opts);
+    it('a streak offers less help and keeps the level', () => {
+        let r = newRecord(), change;
+        for (let i = 0; i < STEP_UP; i++) ({ record: r, change } = answer(r, { ok: true, clean: true }));
+        expect(change).toBe('offer-up');
+        expect(r).toMatchObject({ tier: 0, offer: 'up' });
+        // offered once, not again on every clean answer after
+        expect(answer(r, { ok: true, clean: true }).change).toBe(null);
+        // a miss lets the offer lapse
+        expect(answer(r, { ok: false, clean: false }).record.offer).toBe(null);
+    });
+    it('misses offer more help', () => {
+        let r = newRecord(3);
+        r = answer(r, { ok: false, clean: false }).record;
+        const out = answer(r, { ok: false, clean: false });
+        expect(out.change).toBe('offer-down');
+        expect(out.record).toMatchObject({ tier: 3, offer: 'down' });
+    });
+    it('the player picks any level, or waves the offer away', () => {
+        const r = { ...newRecord(1), offer: 'up', streak: 3 };
+        expect(setTier(r, 3)).toMatchObject({ tier: 3, offer: null, streak: 0 });
+        expect(setTier(r, 0)).toMatchObject({ tier: 0, offer: null });
+        expect(dismissOffer(r)).toMatchObject({ tier: 1, offer: null, streak: 0 });
+    });
+    it('a chord\'s level goes to the layer it belongs to', () => {
+        const item = { tonic: 0, scaleId: 'Major-1', degree: 1, size: 3, id: 'chord|Major-1|0|3|1' };
+        let recs = pickItemTier({}, item, 4);
+        expect(itemView(recs, item).tier).toBe(4);
+        recs = pickItemTier(recs, item, 1);
+        expect(itemView(recs, item).tier).toBe(1);
     });
 });

@@ -197,7 +197,7 @@ export function makePrompt(item, tier) {
     const cue = { exact: [], outline: [], dim: [], root: [], title: '', text: '', help: t.help, how: HOW.together, left: [], hands: '' };
     switch (t.id) {
         case 'keys':
-            cue.exact = homeVoicing(chord);
+            cue.exact = item.voicing ?? homeVoicing(chord); // a progression passes a voice-led voicing (voiceLead)
             cue.title = 'Play these keys';
             break;
         case 'octave':
@@ -263,4 +263,69 @@ export function makePrompt(item, tier) {
         : lp !== null ? { mode: 'hands', left: lp, right }
             : right;
     return { item, tier: TIERS.indexOf(t), tierId: t.id, chord, cue, target, left: lp };
+}
+
+// ---- progressions (user, 2026-12-15: "chords dont support chord progressions") -------------------------------
+// A progression is a list of scale degrees played in turn, round and round. In a progression the lit keys move
+// the way a pianist's hand would (voiceLead): each chord in the inversion nearest the one before.
+
+export const PROGRESSIONS = {
+    'I-IV-V-I': { label: 'I IV V I', degrees: [1, 4, 5, 1] },
+    'I-V-vi-IV': { label: 'I V vi IV (pop)', degrees: [1, 5, 6, 4] },
+    'I-vi-IV-V': { label: 'I vi IV V (doo-wop)', degrees: [1, 6, 4, 5] },
+    'vi-IV-I-V': { label: 'vi IV I V', degrees: [6, 4, 1, 5] },
+    'ii-V-I': { label: 'ii V I (jazz)', degrees: [2, 5, 1] },
+    'I-vi-ii-V': { label: 'I vi ii V (turnaround)', degrees: [1, 6, 2, 5] },
+    canon: { short: 'Pachelbel', label: 'I V vi iii IV I IV V (Pachelbel)', degrees: [1, 5, 6, 3, 4, 1, 4, 5] },
+    circle: { short: 'Circle of fifths', label: 'I IV vii iii vi ii V I (circle of fifths)', degrees: [1, 4, 7, 3, 6, 2, 5, 1] },
+    blues: { label: '12-bar blues', degrees: [1, 1, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5] },
+};
+
+/** A progression's name for a button: its numerals, or its name when the numerals are too long. */
+export const progressionShort = (p) => p.short ?? p.label.replace(/ \(.*\)$/, '');
+
+/** The chord's notes in the voicing nearest `prev` (fewest half steps moved), kept around middle C. */
+export function voiceLead(chord, prev) {
+    if (!prev?.length) return homeVoicing(chord);
+    const n = chord.pcs.length, centre = prev.reduce((a, b) => a + b, 0) / prev.length;
+    let best = null, cost = Infinity;
+    for (let inv = 0; inv < n; inv++) {
+        const shape = inversionVoicing(chord, inv);
+        for (const shift of [-24, -12, 0, 12]) {
+            const v = shape.map((m) => m + shift);
+            if (v[0] < 50 || v[v.length - 1] > 81) continue;
+            // each note to the nearest note of the chord before
+            const move = v.reduce((sum, m) => sum + Math.min(...prev.map((q) => Math.abs(q - m))), 0) + Math.abs(v.reduce((a, b) => a + b, 0) / n - centre) * 0.5;
+            if (move < cost) { cost = move; best = v; }
+        }
+    }
+    return best ?? homeVoicing(chord);
+}
+
+/**
+ * The item at a progression's position: the drill's item for that degree (root position when the drill has
+ * named inversions, the first otherwise), with a voice-led voicing for the lit keys.
+ * @param {object[]} items - the drill's chord items
+ * @param {string} id - a PROGRESSIONS key
+ * @param {number} pos - how many chords of the progression came before
+ * @param {number[]|null} prevKeys - the keys of the chord before
+ */
+export function progressionItem(items, id, pos, prevKeys = null) {
+    const prog = PROGRESSIONS[id] ?? PROGRESSIONS['I-IV-V-I'];
+    const len = prog.degrees.length, degree = prog.degrees[((pos % len) + len) % len];
+    // with every key in the drill, each time round the progression moves on to the next key (round the fifths)
+    const tonics = [...new Set(items.map((i) => i.tonic))], tonic = tonics[Math.floor(pos / len) % tonics.length];
+    const same = items.filter((i) => i.degree === degree && i.tonic === tonic);
+    const item = same.find((i) => !i.inv) ?? same[0];
+    if (!item) return null;
+    if (item.inv !== undefined) return item; // a named inversion keeps its own voicing
+    return { ...item, voicing: voiceLead(describeChord(item), prevKeys) };
+}
+
+/** The keys a chord item asks for, per hand, as the lit-keys tier shows them (for the staff). */
+export function itemKeys(item) {
+    const chord = describeChord(item);
+    const right = item.inv !== undefined ? inversionVoicing(chord, item.inv) : item.voicing ?? homeVoicing(chord);
+    const lp = leftPc(item, chord);
+    return { right, left: lp !== null ? [leftKey(lp, Math.min(...right))] : [], chord };
 }

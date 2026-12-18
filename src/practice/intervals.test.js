@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { intervalItems, startNotes, runLength, makeIntervalPrompt, startIntervalAttempt, intervalStep, describeMiss, intervalMarks, pickStart } from './intervals';
+import { intervalItems, startNotes, runLength, makeIntervalPrompt, startIntervalAttempt, intervalStep, describeMiss, intervalMarks, pickStart, planStart, keyPcs, WALKS } from './intervals';
 import { intervalPages } from './lessons';
 import { keyboardNames } from './chords';
 
@@ -19,12 +19,18 @@ describe('interval items and prompts', () => {
         expect(runLength(4)).toBe(4);
         const p = makeIntervalPrompt(item, 0, 0, names);
         expect(p.midis).toEqual([60, 64, 68, 72]);
-        expect(p.cue.text).toBe('C → E → G♯ → C');
+        expect(p.cue.title).toBe('C4 ↑ M3 run');
+        expect(p.cue.text).toBe('major thirds up from C4, 4 notes: C4 → E4 → G♯4 → C5');
         const count = makeIntervalPrompt({ ...item, how: 'together' }, 1, 0, names);
         expect(count.cue.exact).toEqual([60]);
-        expect(count.cue.fingers).toEqual({ 61: '1', 62: '2', 63: '3', 64: '4' });
+        expect(count.cue.counts).toEqual({ 61: '+1', 62: '+2', 63: '+3', 64: '+4' });
+        expect(count.cue.fingers).toEqual({});
         const down = makeIntervalPrompt({ ...item, dir: 'down', how: 'together' }, 3, 4, names);
-        expect(down.cue.title).toBe('E ↓ M3');
+        // the same way of writing it at every level, the octave named, and any octave accepted from here on
+        expect(down.cue.title).toBe('E5 ↓ M3');
+        expect(down.cue.text).toBe('major third down from E5 · any E will do');
+        expect(count.cue.title).toBe('C4 ↑ M3');
+        expect(count.cue.text).toBe('major third up from C4: count 4 half steps up from the lit key');
         expect(down.midis).toEqual([76, 72]);
     });
 });
@@ -70,5 +76,89 @@ describe('interval spelling', () => {
         expect(p.notes).toEqual(['G', 'B♭']);
         expect(makeIntervalPrompt({ n: 3, dir: 'up', how: 'run' }, 0, 4, names).notes).toEqual(['E', 'G', 'B♭', 'D♭', 'E']);
         expect(makeIntervalPrompt({ n: 4, dir: 'down', how: 'together' }, 0, 0, names).notes).toEqual(['C', 'A♭']);
+    });
+});
+
+describe('where intervals start (stay in the key, carry on)', () => {
+    const C = keyPcs(0, 'Major-1'), all = [0, 2, 4, 5, 7, 9, 11];
+    const notes = (item, p) => Array.from({ length: p.count }, (_, i) => p.start + (item.dir === 'up' ? 1 : -1) * item.n * i);
+    it('keeps every note in the key', () => {
+        const third = { n: 3, dir: 'up', how: 'together' };
+        for (let k = 0; k < 40; k++) {
+            const p = planStart(third, { allowed: all, key: C, random: () => k / 40 });
+            expect(notes(third, p).every((m) => C.has(m % 12))).toBe(true);
+        }
+        // F up a minor third is G♯: never asked in C major
+        expect(planStart(third, { allowed: [5], key: C }).start % 12).not.toBe(5);
+    });
+    it('a run of one fixed size stops before it leaves the key (all twelve notes allowed, no key signature)', () => {
+        const run = { n: 4, dir: 'up', how: 'run' };
+        const p = planStart(run, { allowed: [0], key: new Set([0, 4, 7, 11]), random: () => 0 });
+        expect(notes(run, p).every((m) => [0, 4, 7, 11].includes(m % 12))).toBe(true);
+        expect(p.count).toBe(2); // C E G♯ would leave
+    });
+    it('carries on from the last note, and turns round at the edge', () => {
+        const fifth = { n: 7, dir: 'up', how: 'apart' };
+        expect(planStart(fifth, { allowed: all, key: C, prevEnd: 62, random: () => 0 }).start).toBe(62);
+        // B up a fifth is F♯: the nearest key note that works instead
+        expect(Math.abs(planStart(fifth, { allowed: all, key: C, prevEnd: 71, random: () => 0 }).start - 71)).toBeLessThanOrEqual(2);
+        // past the top of the walk: on from the same note, an octave down (F5 -> F4), not somewhere new
+        expect(planStart(fifth, { allowed: all, key: C, prevEnd: 77, random: () => 0 }).start).toBe(65);
+        // a chain of fifths up stays within G3..A5 and every start is where the last ended or that note an octave down
+        let end = 60;
+        for (let k = 0; k < 20; k++) {
+            const p = planStart(fifth, { allowed: all, key: C, prevEnd: end, random: () => 0 });
+            expect([0, 12, 24].some((o) => Math.abs(p.start - (end - o)) <= 2)).toBe(true);
+            end = p.start + 7;
+            expect(end).toBeLessThanOrEqual(81);
+        }
+    });
+});
+
+describe('runs in the key', () => {
+    const C = keyPcs(0, 'Major-1'), all = [0, 2, 4, 5, 7, 9, 11];
+    it('climb by the key\'s own thirds and are judged step by step', () => {
+        const item = { n: 3, dir: 'up', how: 'run' };
+        const place = planStart(item, { allowed: [2], key: C, random: () => 0 });
+        expect(place.midis).toEqual([62, 65, 69, 72, 76]); // D F A C E
+        const p = makeIntervalPrompt(item, 2, 2, names, place);
+        expect(p.cue.title).toBe('D4 ↑ thirds in the key');
+        let a = startIntervalAttempt(p.target);
+        for (const m of [62, 65, 69, 72]) a = intervalStep(a, { type: 'on', midi: m });
+        expect(a.result).toBe(null);
+        a = intervalStep(a, { type: 'on', midi: 75 }); // E♭: a minor third, but not in the key
+        expect(a.result.ok).toBe(false);
+        expect(describeMiss(a.result, p.target, names)).toMatch(/next third in the key is E/);
+        expect(all.length).toBe(7);
+    });
+});
+
+describe('close to home', () => {
+    it('a chain of thirds up stays between C4 and D5', () => {
+        const C = keyPcs(0, 'Major-1'), all = [0, 2, 4, 5, 7, 9, 11], third = { n: 4, dir: 'up', how: 'together' };
+        let end = null;
+        for (let k = 0; k < 30; k++) {
+            const p = planStart(third, { allowed: all, key: C, prevEnd: end, random: () => 0.5, range: WALKS.home.range });
+            expect(p.start).toBeGreaterThanOrEqual(60);
+            expect(p.start + 4).toBeLessThanOrEqual(74);
+            end = p.start + 4;
+        }
+    });
+});
+
+describe('feeling for the second key', () => {
+    it('one right key pressed and let go is not a miss; a wrong one is', () => {
+        const t = makeIntervalPrompt({ n: 3, dir: 'up', how: 'together' }, 1, 11, names, { start: 71 }).target;
+        let a = startIntervalAttempt(t);
+        a = intervalStep(a, { type: 'on', midi: 71 });
+        a = intervalStep(a, { type: 'off', midi: 71 });
+        expect(a.result).toBe(null);
+        a = intervalStep(a, { type: 'on', midi: 71 });
+        a = intervalStep(a, { type: 'on', midi: 74 });
+        expect(a.result.ok).toBe(true);
+        expect(a.result.clean).toBe(true);
+        let b = intervalStep(startIntervalAttempt(t), { type: 'on', midi: 72 });
+        b = intervalStep(b, { type: 'off', midi: 72 });
+        expect(b.result.ok).toBe(false);
     });
 });
