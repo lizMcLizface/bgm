@@ -1,16 +1,17 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {startDiySynth} from '../diy/live';
-import {POLY} from '../diy/patches';
+import {sourceSynth} from './deskState';
 import {Performer} from '../engine/performer';
 import {createPhraseRunner,phraseForCode} from '../ui/phraseRunner';
 import {LabMidi,bindLabKeyboard,mapVelocity} from '../../labs/input';
 import {CURVES,computerKeyVelocity} from '../ui/setup';
 
 /** One local source/rack/output. Nothing starts while restoring the desk. */
-export function useEffectsInstrument({patch,rack,instances,parallel=null,graph=null,setup,context,onSetup}){
+// `keys`: a ref to the controller deck's play/stop, which MIDI and the computer keys go through while it is on (useDeck.js)
+export function useEffectsInstrument({synth='poly',patch,rack,instances,parallel=null,graph=null,setup,context,onSetup,keys:deckKeys=null}){
  const engine=useRef(null),pending=useRef(null),epoch=useRef(0),alive=useRef(true),fault=useRef(false),held=useRef(new Map()),intent=useRef(0),midiRef=useRef(null),pedal=useRef(false);
  const [audio,setAudio]=useState({state:'off',message:'Play a key or start an audition phrase.'}),[stats,setStats]=useState({active:0,peak:0,reduction:0}),[notes,setNotes]=useState([]),[playing,setPlaying]=useState(null),[midi,setMidi]=useState({inputs:[],status:'Connect a MIDI keyboard, or use the on-screen keys.'});
- const latest=useRef(null);latest.current={patch,rack,instances,parallel,graph,setup,context,onSetup};
+ const latest=useRef(null);latest.current={synth,patch,rack,instances,parallel,graph,setup,context,onSetup};
  const performer=useMemo(()=>new Performer(null,{onNotes:setNotes}),[]);
  const phrases=useMemo(()=>createPhraseRunner(performer,{context:()=>latest.current.context,onState:setPlaying}),[performer]);
  const stop=useCallback(()=>{epoch.current++;intent.current++;held.current.clear();pending.current=null;phrases.stop();performer.panic();performer.setTarget(null);const old=engine.current;engine.current=null;old?.close();if(alive.current){setAudio({state:'off',message:'Audio stopped.'});setStats({active:0,peak:0,reduction:0});}},[performer,phrases]);
@@ -22,15 +23,15 @@ export function useEffectsInstrument({patch,rack,instances,parallel=null,graph=n
  const start=useCallback(()=>{
   if(engine.current){const live=engine.current,mine=epoch.current;return Promise.resolve(live.context.resume?.()).then(()=>live).catch(error=>{fail(error,mine);return null;});}
   if(pending.current)return pending.current;
-  const mine=++epoch.current;fault.current=false;setAudio({state:'starting',message:'Starting DI-Poly…'});
-  const options={kind:'poly',params:POLY.params.toPairs(latest.current.patch.values),rack:latest.current.rack,instances:latest.current.instances,parallel:latest.current.parallel,graph:latest.current.graph,latency:latest.current.setup.latency,
+  const mine=++epoch.current;fault.current=false;const source=sourceSynth(latest.current.synth);setAudio({state:'starting',message:`Starting ${source.name}…`});
+  const options={kind:source.id==='fm'?'fm':'poly',model:source.model??null,params:source.params.toPairs(latest.current.patch.values),rack:latest.current.rack,instances:latest.current.instances,parallel:latest.current.parallel,graph:latest.current.graph,latency:latest.current.setup.latency,
    onStats:data=>{if(alive.current&&!fault.current&&epoch.current===mine)setStats(old=>old.active===data.active&&Math.abs(old.peak-data.peak)<.02&&Math.abs(old.reduction-data.reduction)<.1&&Math.abs((old.compressorInputDb??-100)-(data.compressorInputDb??-100))<.5&&Math.abs((old.limiterReduction??0)-(data.limiterReduction??0))<.1&&JSON.stringify(old.drivePeaks)===JSON.stringify(data.drivePeaks)&&JSON.stringify(old.busMeters)===JSON.stringify(data.busMeters)?old:data);},
    onError:error=>fail(error,mine)};
   // Call synchronously within the key/click gesture so AudioContext can resume.
   let loading;try{loading=startDiySynth(options);}catch(error){loading=Promise.reject(error);}
   const task=Promise.resolve(loading).then(live=>{
    if(!alive.current||fault.current||epoch.current!==mine){live.close();return null;}
-   engine.current=live;live.setParams(POLY.params.toPairs(latest.current.patch.values));live.setRack(latest.current.rack,latest.current.instances,latest.current.parallel,latest.current.graph);performer.setTarget(live);performer.restore({sustain:pedal.current?1:0});
+   engine.current=live;live.setParams(sourceSynth(latest.current.synth).params.toPairs(latest.current.patch.values));live.setRack(latest.current.rack,latest.current.instances,latest.current.parallel,latest.current.graph);performer.setTarget(live);performer.restore({sustain:pedal.current?1:0});
    setAudio({state:'on',message:`${live.context.sampleRate/1000} kHz · ${Math.round(live.latency*1000)} ms output`});return live;
   }).catch(error=>{fail(error,mine);return null;}).finally(()=>{if(pending.current===task)pending.current=null;});
   pending.current=task;return task;
@@ -44,13 +45,17 @@ export function useEffectsInstrument({patch,rack,instances,parallel=null,graph=n
  const panic=useCallback(()=>{intent.current++;held.current.clear();phrases.stop();performer.panic();performer.control('sustain',0);pedal.current=false;},[performer,phrases]);
  const stopPhrase=useCallback(()=>{intent.current++;phrases.stop();},[phrases]);
  const playPhrase=useCallback(id=>{const mine=++intent.current;start().then(live=>{if(live&&mine===intent.current)phrases.play(id);});},[start,phrases]);
- useEffect(()=>{engine.current?.setParams(POLY.params.toPairs(patch.values));},[patch.values]);
+ // another synth in the source box: the running engine is replaced (started again at once if it was playing)
+ const lastSynth=useRef(synth);
+ useEffect(()=>{if(lastSynth.current===synth)return;lastSynth.current=synth;const was=!!engine.current||!!pending.current;stop();if(was)start();},[synth]);// eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{engine.current?.setParams(sourceSynth(latest.current.synth).params.toPairs(patch.values));},[patch.values]);
  useEffect(()=>{engine.current?.setRack(rack,instances,parallel,graph);},[rack,instances,parallel,graph]);
 
  useEffect(()=>{
   alive.current=true;
   const velocity=v=>mapVelocity(v,CURVES[latest.current.setup.velocity]??CURVES.normal);
-  const m=new LabMidi({on:(key,note,v)=>down(key,note,velocity(v)),off:up,sustain:on=>{pedal.current=on;performer.control('sustain',on?1:0);},control:(name,value)=>{
+  const on=(key,note,v)=>(deckKeys?.current?.play??down)(key,note,v),off=key=>(deckKeys?.current?.stop??up)(key);
+  const m=new LabMidi({on:(key,note,v)=>on(key,note,velocity(v)),off,sustain:on=>{pedal.current=on;performer.control('sustain',on?1:0);},control:(name,value)=>{
    if(name==='bend')performer.source('wheel',value/2*latest.current.setup.wheelRange);
    else if(name==='pressure')performer.source('aftertouch',value);
    else if(name==='motion')performer.source('wheelMod',value);
@@ -61,7 +66,7 @@ export function useEffectsInstrument({patch,rack,instances,parallel=null,graph=n
   const reconnect=()=>{if(!m.access)m.reconnect().catch(error=>{if(alive.current&&midiRef.current===m)setMidi(s=>({...s,status:error.message}));});};
   const visible=()=>{if(document.visibilityState==='visible')reconnect();};
   reconnect();window.addEventListener('focus',reconnect);document.addEventListener('visibilitychange',visible);
-  const keys=bindLabKeyboard(window,{on:(key,note,v)=>down(key,note,velocity(v)),off:up,panic,octave:()=>Math.floor(latest.current.setup.keysLow/12)-1,velocity:()=>computerKeyVelocity(latest.current.setup),shift:d=>latest.current.onSetup('keysLow',Math.min(84,Math.max(24,latest.current.setup.keysLow+12*d)))});
+  const keys=bindLabKeyboard(window,{on:(key,note,v)=>on(key,note,velocity(v)),off,panic,octave:()=>Math.floor(latest.current.setup.keysLow/12)-1,velocity:()=>computerKeyVelocity(latest.current.setup),shift:d=>latest.current.onSetup('keysLow',Math.min(84,Math.max(24,latest.current.setup.keysLow+12*d)))});
   const shortcuts=e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target?.closest?.('input,select,textarea,[role=slider],[contenteditable=true]'))return;const id=phraseForCode(e.code);if(id){e.preventDefault();playPhrase(id);}else if(e.code==='Escape')panic();};
   const blur=()=>{for(const key of [...held.current.keys()])if(!key.startsWith('midi:'))up(key);performer.releaseLocal();};
   window.addEventListener('keydown',shortcuts);window.addEventListener('blur',blur);

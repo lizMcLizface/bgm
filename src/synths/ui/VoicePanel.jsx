@@ -3,7 +3,7 @@ import {EnsemblePanelContext} from './EmbeddedShell';
 
 // Each synth's own panel, embedded in a host page (the ensemble, the main page's sound window)
 // that owns the values: EmbeddedShell reads them and writes edits back through the context.
-export const PANELS={wt:lazy(()=>import('../wt/WtPage')),cs80:lazy(()=>import('../cs80/Cs80Page')),juno:lazy(()=>import('../juno/JunoPage')),prophet5:lazy(()=>import('../prophet/ProphetPage')),jupiter8:lazy(()=>import('../jupiter/JupiterPage')),minimoog:lazy(()=>import('../minimoog/MinimoogPage')),dx7:lazy(()=>import('../dx7/Dx7Page')),obxa:lazy(()=>import('../obxa/ObxaPage')),vs:lazy(()=>import('../vs/VsPage')),poly:lazy(()=>import('../diy/DiyPage').then(m=>({default:m.PolyPage}))),fm:lazy(()=>import('../diy/DiyPage').then(m=>({default:m.FMPage})))};
+export const PANELS={wt:lazy(()=>import('../wt/WtPage')),cs80:lazy(()=>import('../cs80/Cs80Page')),juno:lazy(()=>import('../juno/JunoPage')),prophet5:lazy(()=>import('../prophet/ProphetPage')),prophet08:lazy(()=>import('../prophet08/Prophet08Page')),jupiter8:lazy(()=>import('../jupiter/JupiterPage')),minimoog:lazy(()=>import('../minimoog/MinimoogPage')),dx7:lazy(()=>import('../dx7/Dx7Page')),obxa:lazy(()=>import('../obxa/ObxaPage')),vs:lazy(()=>import('../vs/VsPage')),poly:lazy(()=>import('../diy/DiyPage').then(m=>({default:m.PolyPage}))),fm:lazy(()=>import('../diy/DiyPage').then(m=>({default:m.FMPage})))};
 // The classics' panels are laid out for 1150 px; narrower hosts zoom them down unless shown full
 // size. The DIY panels reflow to any width (touch first), so they are never zoomed.
 const FLUID=new Set(['poly','fm']);

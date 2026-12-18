@@ -57,7 +57,7 @@ export const NATIVE = { piano: { name: 'Piano', presets: PIANOS }, iowa: { name:
 export const isNative = (synth) => synth in NATIVE;
 /** The synth that plays a front page sound as an instrument of its own, or as a patch it can be edited in (DI-Poly): null when the generator's own voice is all there is. */
 export const synthForPreset = (name) => (!name ? null : name in PIANOS ? 'piano' : name in MEASURED ? 'iowa' : ['poly', 'fm'].find(id => SYNTHS[id].presets.some(p => p.name === name)) ?? null);
-export const synthChoices = () => [{ id: 'calmbgm', name: 'calmbgm' }, ...Object.entries(NATIVE).map(([id, n]) => ({ id, name: n.name })), ...['poly', 'fm', 'cs80', 'juno', 'prophet5', 'jupiter8', 'minimoog', 'dx7', 'obxa', 'vs', 'wt'].map((id) => ({ id, name: SYNTHS[id].name }))];
+export const synthChoices = () => [{ id: 'calmbgm', name: 'calmbgm' }, ...Object.entries(NATIVE).map(([id, n]) => ({ id, name: n.name })), ...['poly', 'fm', 'cs80', 'juno', 'prophet5', 'prophet08', 'jupiter8', 'minimoog', 'dx7', 'obxa', 'vs', 'wt'].map((id) => ({ id, name: SYNTHS[id].name }))];
 export const patchesOf = (synthId) => (synthId === 'calmbgm' ? [] : isNative(synthId) ? Object.keys(NATIVE[synthId].presets).map((name) => ({ name })) : SYNTHS[synthId].presets);
 const stableValue=value=>Array.isArray(value)?value.map(stableValue):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,stableValue(value[key])])):value;
 const sceneDrumKey=scene=>{

@@ -11,6 +11,7 @@ const SYNTHS=[
  {id:'cs80',name:'V 80',maker:'two-tier analog poly · 1977',ready:true,colour:'#c8452b',line:'Two channels per voice, IL/AL filter envelope, polyphonic touch, ribbon and ring modulator.'},
  {id:'juno',name:'Analog 106',maker:'DCO poly · 1984',ready:true,colour:'#7fd0c8',line:'One DCO with sub and noise, a self-oscillating 4-pole filter, one envelope and the BBD chorus.'},
  {id:'prophet5',name:'Oracle 5',maker:'analog poly · 1978',ready:true,colour:'#e0a526',line:"Two VCOs with hard sync and Poly-Mod into a 4-pole low-pass, unison, and factory programs on import."},
+ {id:'prophet08',name:'Oracle 8',maker:'analog poly · 2007 / 2017',ready:true,colour:'#c96f3b',line:"Two oscillators with shape mod and a sub into a 2- or 4-pole low-pass, three envelopes, four LFOs and a modulation bus, with an ’08 / Rev2 switch."},
  {id:'jupiter8',name:'Pluto 8',maker:'analog poly · 1981',colour:'#5b8fd9',ready:true,line:'Cross-mod and sync into a 2- or 4-pole filter, four assign modes, an arpeggiator, and factory patches from a tape recording.'},
  {id:'obxa',name:'Oberon Xa',maker:'analog poly · 1981',colour:'#c8c8c8',ready:true,line:'Two VCOs with sync into a 12/24 dB filter, split and double, brassy envelopes, and the factory patch book on import.'},
  {id:'minimoog',name:'Mercury D',maker:'analog mono · 1970',colour:'#b07a4a',ready:true,line:'Three oscillators, an overdriven ladder filter that sings, and one voice: the classic mono lead and bass.'},
@@ -25,7 +26,7 @@ const SYNTHS=[
  {id:'tb303',name:'Silverbox',maker:'bass line · 1981',colour:'#e0a526',ready:true,line:'One oscillator into a squelching resonant filter, with accent, slide and tie on a 16-step pattern.'},
 ];
 const CATEGORIES=[
- {id:'vintage',name:'Vintage',description:'Experimental models for comparison with the original hardware. Sound and calibration are still being checked.',ids:['cs80','juno','prophet5','jupiter8','obxa','minimoog','dx7']},
+ {id:'vintage',name:'Vintage',description:'Experimental models for comparison with the original hardware. Sound and calibration are still being checked.',ids:['cs80','juno','prophet5','prophet08','jupiter8','obxa','minimoog','dx7']},
  {id:'diy',name:'DIY',description:'Our own synth engines, with their original recipes and a playable panel for exploring new sounds.',ids:['poly','fm','wt']},
  {id:'modelled',name:'Modelled',description:'Acoustic instruments rebuilt from physical models and measurements of real ones.',ids:['piano','iowa']},
  {id:'drums',name:'Drums',description:'Drum machines with hands-on voice controls and step sequencing.',ids:['tr808','tr909','tr707','tr606']},

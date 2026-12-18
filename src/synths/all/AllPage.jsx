@@ -25,12 +25,14 @@ import {createAllDeskObjects,objectVisibility} from './objects';
 import Desk from '../ui/Desk';
 import StageKeys from '../ui/StageKeys';
 import SetupPopover from '../ui/SetupPopover';
-import {SETUP,SETUP_KEY,CURVES,computerKeyVelocity} from '../ui/setup';
+import {SETUP,SETUP_KEY,CURVES,computerKeyVelocity,migrateSetup} from '../ui/setup';
 import {LabMidi,bindLabKeyboard,mapVelocity} from '../../labs/input';
 import {buildContext,DEFAULT_HARMONY} from '../../app/harmonyContext';
 import {Performer} from '../engine/performer';
 import {createPhraseRunner,phraseForCode} from '../ui/phraseRunner';
-import {AutoPlay,ChordChips} from '../ui/PhraseDock';
+import {AutoPlay,ChordChips,AutoPlayBox} from '../ui/PhraseDock';
+import KeybedDeck from '../ui/KeybedDeck';
+import {useDeck,deckContext} from '../ui/useDeck';
 import {Ribbon,TouchPad} from '../ui/controls';
 import {recalledContext} from '../../app/auditionPhrases';
 import ProgressionGrid,{pitchClasses} from './ProgressionGrid';
@@ -361,7 +363,7 @@ function AllWorkbench(){
  },[scopeOn,started,sceneName,hostVersion]);
 
  // the desk's setup (MIDI, keybed, computer keys) and the keyboard's lit keys, as on every /synths page
- const [setup,setSetup]=useState(()=>{const s={...SETUP,...load(SETUP_KEY,{})};if(!['auto','show','hide'].includes(s.keys))s.keys='auto';return s;});
+ const [setup,setSetup]=useState(()=>{const s={...SETUP,...migrateSetup(load(SETUP_KEY,{}))};if(!['auto','show','hide'].includes(s.keys))s.keys='auto';return s;});
  const [showSetup,setShowSetup]=useState(visibility.setup),[midi,setMidi]=useState({inputs:[],status:'Not connected.'}),[awake,setAwake]=useState(false),[litNotes,setLitNotes]=useState([]);
  useSaved(VISIBILITY_KEY,{panels,wins,scope:scopeOn,setup:showSetup,sequenceScale:screenPage==='scale'});
  const setupRef=useRef(setup),midiRef=useRef(null),lit=useRef(new Map());setupRef.current=setup;
@@ -410,14 +412,16 @@ function AllWorkbench(){
  const playPhrase=id=>{wake().then(()=>phrases.play(id));};
  const down=(k,n,v)=>{wake().then(()=>performer.down(k,n,v));};
  const downRef=useRef(down);downRef.current=down;
+ // the controller deck: every key goes through it (useDeck.js), to the voice the keyboard plays
+ const decked=useDeck({shown:!!setup.keysDeck,a:{down:(k,n,v)=>downRef.current(k,n,v),up:k=>performer.up(k)},velocity:v=>mapVelocity(v,CURVES[setupRef.current.velocity]??CURVES.normal),audioContext:()=>host.current?.context});
  function panic(){phrases.stop();performer.panic();Object.values(host.current?.g.roles??{}).forEach(r=>r.instrument?.silence?.());dark();}
  const connectMidi=async()=>{try{await midiRef.current.connect();}catch(e){setMidi(m=>({...m,status:e.message}));}};
  const updateSetup=(k,v)=>{setSetup(x=>({...x,[k]:v}));if(k==='midiDevice'){performer.releaseAll();midiRef.current.selected=v;}if(k==='midiChannel'){performer.releaseAll();midiRef.current.channel=v;}};
  useEffect(()=>{
-  const m=new LabMidi({on:(k,n,v)=>downRef.current(k,n,mapVelocity(v,CURVES[setupRef.current.velocity]??CURVES.normal)),off:k=>performer.up(k),sustain:()=>{},control:()=>{},panic:()=>performer.panic(),
+  const m=new LabMidi({on:(k,n,v)=>decked.play(k,n,mapVelocity(v,CURVES[setupRef.current.velocity]??CURVES.normal)),off:k=>decked.stop(k),sustain:()=>{},control:()=>{},panic:()=>performer.panic(),
    onStatus:inputs=>setMidi({inputs,status:inputs.length?`${inputs.length} MIDI input${inputs.length>1?'s':''} connected.`:'MIDI ready · plug in your piano.'})});
   m.selected=setupRef.current.midiDevice;m.channel=setupRef.current.midiChannel;midiRef.current=m;
-  const kb=bindLabKeyboard(window,{on:(k,n)=>downRef.current(k,n,computerKeyVelocity(setupRef.current)),off:k=>performer.up(k),panic:()=>performer.panic(),octave:()=>Math.floor(setupRef.current.keysLow/12)-1,
+  const kb=bindLabKeyboard(window,{on:(k,n)=>decked.play(k,n,computerKeyVelocity(setupRef.current)),off:k=>decked.stop(k),panic:()=>performer.panic(),octave:()=>Math.floor(setupRef.current.keysLow/12)-1,
    shift:d=>setSetup(x=>({...x,keysLow:Math.min(84,Math.max(24,x.keysLow+12*d))}))});
   // 1-5 play the audition phrases on the connected voice, Escape stops them
   const phraseKey=e=>{
@@ -936,7 +940,8 @@ function AllWorkbench(){
    return chords.length?{...base,chords}:base;
   }catch{return recalledContext();}
  },[key,project,progression]);
- const context=useMemo(()=>audition.follow?songContext:buildContext(audition),[audition,songContext]);
+ const deckKey=decked.deck?.own?`${decked.deck.tonic}|${decked.deck.steps?.join()}|${decked.deck.scaleName}`:'';
+ const context=useMemo(()=>deckContext(decked.deck,audition.follow?songContext:buildContext(audition,{limit:Infinity}),audition.progression),[audition,songContext,deckKey]);// eslint-disable-line react-hooks/exhaustive-deps
  contextRef.current=context;
  // the generator box shows and sets the sequencers' song: its key and scale, the chords of the progression open, the tempo and meter
  const generatorSettings=host.current?.g.settings;
@@ -1064,16 +1069,17 @@ function AllWorkbench(){
     </div><p className="hint">Unlimited history grows in memory. Lookahead is finite. Continuous sessions are not saved as songs.</p></section>
    </SetupPopover>}
    <footer className="perform">
-    {showKeys&&<WorkbenchKeys size={setup.keysSize} controls={setup.keysControls} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} onLayout={updateSetup} notes={[...new Set([...litNotes,...held])]} context={context} chord={chordPick}
-     onDown={(k,n,v)=>down(k,n,mapVelocity(v??.75,CURVES[setup.velocity]??CURVES.normal))} onUp={k=>performer.up(k)}
-     onMod={v=>performer.source('wheelMod',v)} left={<Ribbon vertical range={setup.ribbonRange} onBend={b=>performer.source('ribbon',b)}/>}
+    {showKeys&&<WorkbenchKeys size={setup.keysSize} controls={setup.keysControls} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} onLayout={updateSetup} {...decked.lit([...new Set([...litNotes,...held])])} context={context} chord={chordPick} keyFor={decked.keyFor} deckShown={!!setup.keysDeck}
+     deck={<KeybedDeck autoplay={<AutoPlayBox inDeck playing={phrasePlaying} onPlay={playPhrase} onStop={()=>phrases.stop()} context={context} audition={audition} onAudition={changeAudition} deckScale={decked.deck?.own?decked.deck:null} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)} followLabel="This page’s song"/>} context={context} {...decked.deckProps}/>}
+     onDown={(k,n,v)=>decked.play(k,n,mapVelocity(v??.75,CURVES[setup.velocity]??CURVES.normal))} onUp={k=>decked.stop(k)}
+     onMod={v=>{performer.source('wheelMod',v);decked.mod(v);}} left={<Ribbon vertical range={setup.ribbonRange} onBend={b=>performer.source('ribbon',b)}/>}
      right={<TouchPad onTouch={(pressure,mod)=>{performer.source('pad',pressure);performer.source('padMod',mod);}}/>}
      head={<>
       <span className="shelf-switch" role="radiogroup" aria-label="Voice the keyboard plays">
        {SEQUENCERS.filter(x=>x.role!=='perc').map(x=><button type="button" key={x.role} role="radio" aria-checked={voice===x.role} onClick={()=>{performer.releaseAll();setVoice(x.role);}}>{x.label}</button>)}
       </span>
-      <AutoPlay playing={phrasePlaying} onPlay={playPhrase} onStop={()=>phrases.stop()}/>
-      <ChordChips context={context} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)} audition={audition} onAudition={changeAudition} followLabel="This page’s song"/>
+      {!setup.keysDeck&&<><AutoPlay playing={phrasePlaying} onPlay={playPhrase} onStop={()=>phrases.stop()}/>
+      <ChordChips context={context} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)} audition={audition} onAudition={changeAudition} followLabel="This page’s song"/></>}
      </>}/>}
    </footer>
   </Desk>

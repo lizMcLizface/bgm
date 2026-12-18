@@ -7,6 +7,8 @@ import * as junoParams from './juno/params';
 import {PRESETS as JUNO_PRESETS,CATEGORIES as JUNO_CATEGORIES} from './juno/presets';
 import * as prophetParams from './prophet/params';
 import {PRESETS as PROPHET_PRESETS,CATEGORIES as PROPHET_CATEGORIES} from './prophet/presets';
+import * as prophet08Params from './prophet08/params';
+import {PRESETS as PROPHET08_PRESETS,CATEGORIES as PROPHET08_CATEGORIES} from './prophet08/presets';
 import * as jupiterParams from './jupiter/params';
 import {PRESETS as JUPITER_PRESETS,CATEGORIES as JUPITER_CATEGORIES} from './jupiter/presets';
 import * as minimoogParams from './minimoog/params';
@@ -32,6 +34,7 @@ export const SYNTHS={
  cs80:{id:'cs80',model:MODELS.cs80,name:'V 80',subtitle:'two-tier polysynth',params:cs80Params,presets:CS80_PRESETS,categories:CS80_CATEGORIES},
  juno:{id:'juno',model:MODELS.juno,name:'Analog 106',subtitle:'DCO polysynth',params:junoParams,presets:JUNO_PRESETS,categories:JUNO_CATEGORIES},
  prophet5:{id:'prophet5',model:MODELS.prophet5,name:'Oracle 5',subtitle:'analog polysynth',params:prophetParams,presets:PROPHET_PRESETS,categories:PROPHET_CATEGORIES},
+ prophet08:{id:'prophet08',model:MODELS.prophet08,name:'Oracle 8',subtitle:'analog polysynth',params:prophet08Params,presets:PROPHET08_PRESETS,categories:PROPHET08_CATEGORIES},
  jupiter8:{id:'jupiter8',model:MODELS.jupiter8,name:'Pluto 8',subtitle:'analog polysynth',params:jupiterParams,presets:JUPITER_PRESETS,categories:JUPITER_CATEGORIES},
  minimoog:{id:'minimoog',model:MODELS.minimoog,name:'Mercury D',subtitle:'analog monosynth',params:minimoogParams,presets:MINIMOOG_PRESETS,categories:MINIMOOG_CATEGORIES},
  dx7:{id:'dx7',model:MODELS.dx7,name:'FM7',subtitle:'six-operator FM synth',params:dx7Params,presets:DX7_PRESETS,categories:DX7_CATEGORIES,generate:DX7_GENERATE,generates:DX7_GENERATES},

@@ -62,3 +62,26 @@ describe('setup files carry the routing graph (version 5)',()=>{
   const serial=make({}).data;for(const version of [1,2,3]){const o={...serial,version};delete o.graph;if(version<4)delete o.parallel;if(version<3)delete o.monitors;if(version<2)delete o.instances;const got=decodeEffectsSetup(JSON.stringify(o));expect(got.graph.edges.map(edgeKey)).toEqual(graphFromSerial(got.rack,got.instances).edges.map(edgeKey));}
  });
 });
+
+test('the source synth: older desks are DI-Poly, a classic keeps its sound dry, and desk files carry the synth',async()=>{
+ const {cleanEffectsState,firstPatch,encodeEffectsSetup,decodeEffectsSetup,SOURCE_SYNTHS,defaultEffectsState}=await import('./deskState');
+ const {SYNTHS}=await import('../models');
+ expect(cleanEffectsState({}).synth).toBe('poly');
+ expect(cleanEffectsState({synth:'tb303'}).synth).toBe('poly');
+ const p=firstPatch('prophet08');expect(p.name).toBe(SYNTHS.prophet08.presets[0].name);expect(p.values.reverbMix).toBe(0);
+ const state=cleanEffectsState({...defaultEffectsState(),synth:'prophet08',patch:{name:'Wide Saw Pad',values:SYNTHS.prophet08.presets.find(x=>x.name==='Wide Saw Pad').values},sources:{poly:defaultEffectsState().patch,bogus:{}}});
+ expect(state.synth).toBe('prophet08');expect(state.patch.values.reverbMix).toBe(0);expect(state.patch.values.chorusMix).toBeGreaterThan(0);
+ expect(Object.keys(state.sources)).toEqual(['poly']);
+ const back=decodeEffectsSetup(encodeEffectsSetup(state,createEffectsObjects(state).snapshot()));expect(back.synth).toBe('prophet08');expect(back.patch.name).toBe('Wide Saw Pad');
+ for(const id of SOURCE_SYNTHS)expect(SYNTHS[id].presets.length).toBeGreaterThan(0);
+});
+
+test('the sounds grid: seven sounds for every source synth, and the keybed moves below a source that grew over it',async()=>{
+ const {benchSoundsFor}=await import('./benchSounds');const {SOURCE_SYNTHS}=await import('./deskState');const {SYNTHS}=await import('../models');
+ for(const id of SOURCE_SYNTHS){const list=benchSoundsFor(SYNTHS[id]);expect(list).toHaveLength(7);expect(new Set(list.map(p=>p.name)).size).toBe(7);}
+ const {keysBelowSource}=await import('./wetDryLayout');
+ let doc={version:1,objects:[{binding:'source',pose:{x:0,y:0,angle:0},size:{w:1800,h:1200}},{binding:'keyboard',pose:{x:0,y:900,angle:0},size:{w:1800,h:250}}]};
+ const store={snapshot:()=>structuredClone(doc),restore:v=>{doc=v;}};
+ expect(keysBelowSource(store)).toBe(true);expect(doc.objects[1].pose.y).toBe(1264);
+ expect(keysBelowSource(store)).toBe(false);
+});

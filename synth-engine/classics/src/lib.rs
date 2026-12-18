@@ -14,6 +14,7 @@ mod vs;
 mod minimoog;
 mod jupiter;
 mod prophet;
+mod prophet08;
 mod seq;
 mod drums;
 mod tb303;
@@ -26,6 +27,8 @@ pub const API: u32 = 1;
 const FX_BASE: u32 = 200;
 /// Envelope shapes (amplitude 180–187, filter 188–195) for the models with ADSRs.
 const SHAPE_BASE: u32 = 180;
+/// Ids from here go to the model's extended space (the Oracle 8's sequencer steps at 512–575).
+const EXT_BASE: u32 = 256;
 pub const MODEL_CS80: u32 = 0;
 pub const MODEL_JUNO: u32 = 1;
 pub const MODEL_PROPHET: u32 = 2;
@@ -40,6 +43,7 @@ pub const MODEL_TR606: u32 = 10;
 pub const MODEL_TB303: u32 = 11;
 pub const MODEL_WT: u32 = 12;
 pub const MODEL_TR707: u32 = 13;
+pub const MODEL_PROPHET08: u32 = 14;
 
 struct Host {
     sr: f32,
@@ -47,6 +51,7 @@ struct Host {
     cs80: cs80::Cs80,
     juno: juno::Juno,
     prophet: prophet::Prophet,
+    prophet08: prophet08::Oracle8,
     jupiter: jupiter::Jupiter8,
     minimoog: minimoog::Minimoog,
     dx7: dx7::Dx7,
@@ -70,6 +75,7 @@ static mut HOST: Host = Host {
     cs80: cs80::Cs80::new(),
     juno: juno::Juno::new(),
     prophet: prophet::Prophet::new(),
+    prophet08: prophet08::Oracle8::new(),
     jupiter: jupiter::Jupiter8::new(),
     minimoog: minimoog::Minimoog::new(),
     dx7: dx7::Dx7::new(),
@@ -98,6 +104,10 @@ macro_rules! model {
             }
             MODEL_PROPHET => {
                 let $m = &mut $h.prophet;
+                $body
+            }
+            MODEL_PROPHET08 => {
+                let $m = &mut $h.prophet08;
                 $body
             }
             MODEL_JUPITER => {
@@ -152,6 +162,7 @@ pub extern "C" fn syn_param_count() -> u32 {
         match HOST.model {
             MODEL_JUNO => juno::PARAMS as u32,
             MODEL_PROPHET => prophet::PARAMS as u32,
+            MODEL_PROPHET08 => prophet08::PARAMS as u32,
             MODEL_JUPITER => jupiter::PAIR_PARAMS as u32,
             MODEL_MINIMOOG => minimoog::PARAMS as u32,
             MODEL_DX7 => dx7::PARAMS as u32,
@@ -167,7 +178,7 @@ pub extern "C" fn syn_param_count() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn syn_init(sr: f32, model: u32) -> u32 {
-    if !(8000. ..=384000.).contains(&sr) || model > MODEL_TR707 {
+    if !(8000. ..=384000.).contains(&sr) || model > MODEL_PROPHET08 {
         return 0;
     }
     unsafe {
@@ -176,6 +187,7 @@ pub extern "C" fn syn_init(sr: f32, model: u32) -> u32 {
         match model {
             MODEL_JUNO => HOST.juno.init(sr),
             MODEL_PROPHET => HOST.prophet.init(sr),
+            MODEL_PROPHET08 => HOST.prophet08.init(sr),
             MODEL_JUPITER => HOST.jupiter.init(sr),
             MODEL_MINIMOOG => HOST.minimoog.init(sr),
             MODEL_DX7 => HOST.dx7.init(sr),
@@ -202,7 +214,11 @@ pub extern "C" fn syn_init(sr: f32, model: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn syn_param(id: u32, value: f32) {
     unsafe {
-        if id >= FX_BASE {
+        if id >= EXT_BASE {
+            if HOST.model == MODEL_PROPHET08 && value.is_finite() {
+                HOST.prophet08.set_ext((id - EXT_BASE) as usize, value);
+            }
+        } else if id >= FX_BASE {
             HOST.space.set((id - FX_BASE) as usize, value);
         } else if id >= SHAPE_BASE {
             let i = (id - SHAPE_BASE) as usize;
@@ -211,6 +227,7 @@ pub extern "C" fn syn_param(id: u32, value: f32) {
                     MODEL_CS80 => HOST.cs80.set_shape(i, value),
                     MODEL_JUNO => HOST.juno.set_shape(i, value),
                     MODEL_PROPHET => HOST.prophet.set_shape(i, value),
+                    MODEL_PROPHET08 => HOST.prophet08.set_shape(i, value),
                     MODEL_JUPITER => HOST.jupiter.set_shape(i, value),
                     MODEL_MINIMOOG => HOST.minimoog.set_shape(i, value),
                     MODEL_OBXA => HOST.obxa.set_shape(i, value),
@@ -267,6 +284,8 @@ pub extern "C" fn syn_render(frames: u32) {
             h.bbd.render(&mut BUFFERS.bbd, left, right, mode, noise);
         } else if h.model == MODEL_PROPHET {
             h.prophet.render(left, right);
+        } else if h.model == MODEL_PROPHET08 {
+            h.prophet08.render(left, right);
         } else if h.model == MODEL_JUPITER {
             h.jupiter.render(left, right);
         } else if h.model == MODEL_MINIMOOG {
@@ -370,6 +389,7 @@ pub extern "C" fn syn_stat(which: u32) -> f32 {
             3 => (HOST.frames / HOST.sr as f64) as f32,
             // the wavetable synthesizer's joystick as the newest voice has it, and whether a voice sounds
             7 | 8 | 9 => HOST.wt.joy[(which - 7) as usize],
+            4 | 5 | 6 if HOST.model == MODEL_PROPHET08 => HOST.prophet08.seq_stat(which),
             4 | 5 | 6 => {
                 let s = match HOST.model {
                     MODEL_TR808 | MODEL_TR909 | MODEL_TR606 | MODEL_TR707 => &HOST.drums.seq,

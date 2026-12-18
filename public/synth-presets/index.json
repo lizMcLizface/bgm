@@ -42,6 +42,14 @@
       "url": "synth-presets/prophet5-originals.yaml"
     },
     {
+      "id": "prophet08-originals",
+      "synth": "prophet08",
+      "name": "bgm sounds",
+      "kind": "original",
+      "count": 14,
+      "url": "synth-presets/prophet08-originals.yaml"
+    },
+    {
       "id": "jupiter8-originals",
       "synth": "jupiter8",
       "name": "bgm sounds",

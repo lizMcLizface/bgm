@@ -836,7 +836,7 @@ label.inline.toggle{min-height:32px;}label.inline.toggle em{font-style:normal;co
 .keybox-head .dock-context{margin-left:0;}
 .stage-row{display:flex;align-items:stretch;gap:0;}
 .stage-row>.octave{flex:none;width:40px;min-height:0;padding:0;border-radius:0;margin:0 3px;}
-.stage-row .lab-piano{flex:1 1 0;min-width:0;height:150px;}
+.stage-row .lab-piano{flex:1 1 0;min-width:0;height:190px;}
 .stage-row .ribbon.vertical{flex:none;width:44px;height:auto;min-height:150px;border-radius:10px 0 0 10px;border-right:0;}
 .stage-right{flex:none;display:flex;min-width:0;}
 .stage-row .touchpad{flex:1 1 auto;width:100%;height:auto;min-height:150px;border-radius:0 10px 10px 0;border-left:0;}
@@ -1182,6 +1182,75 @@ label.inline.toggle{min-height:32px;}label.inline.toggle em{font-style:normal;co
 .obxa .rig>nav.presets::before{content:'OBERON XA  ·  ANALOG POLYSYNTH';}
 @media (max-width:900px){.prophet .rig>nav.presets::before,.jupiter .rig>nav.presets::before,.obxa .rig>nav.presets::before{display:none;}}
 
+/* Oracle 8: the Oracle 5's look, a little warmer; tabs in the box titles switch LFO 1–4, the mod slots and the controller routes */
+.prophet08{--ends:#6a3a1e;--rig-bg:linear-gradient(180deg,#1e1b19,#121110 30%);--track:126px;}
+.prophet08 .brand{letter-spacing:.06em;font-style:italic;}
+.prophet08 .group{background:#181615;border-color:#3d3630;}
+.prophet08 .complete .fader-track{flex:none;height:var(--track);min-height:var(--track);}
+.prophet08 .panel-row{flex:none;min-height:0;}
+.prophet08 .rig>nav.presets{justify-content:flex-end;background:color-mix(in srgb,var(--ends) 14%,#161513);}
+.prophet08 .rig>nav.presets::before{content:'ORACLE 8  ·  ANALOG POLYSYNTH';margin-right:auto;font-size:10px;letter-spacing:.3em;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--ends) 40%,#c9d6d3);}
+@media (max-width:900px){.prophet08 .rig>nav.presets::before{display:none;}}
+.o8-tabs button[aria-selected=true]{background:var(--accent,#e0a526);color:#17140d;}
+.o8-picks{display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:120px;max-width:170px;padding:0 4px;}
+.o8-pick{font-size:10px;letter-spacing:.06em;}
+.o8-pick select{font-size:12px;min-height:32px;padding:4px 6px;}
+.o8-shape-matrix .pick-grid{grid-template-columns:repeat(4,auto);}
+/* rows line up with the shape matrix's first four (it is 5 × 24px + 4 × 3px tall, centred in the same height) */
+.o8-lfo-col .pick-grid{grid-template-columns:30px;grid-auto-rows:24px;align-content:start;box-sizing:border-box;padding-top:calc((var(--track) + 40px - 132px) / 2);}
+.o8-lfo-col button{min-width:30px;width:30px;height:24px;padding:0;}
+.o8-routing-box{flex:1 1 100%;}
+/* the title and the tables keep their height: the box grows to fit them rather than squeezing the title under them */
+.complete .o8-routing-box{min-height:auto;}
+.o8-routing-box>h3,.o8-routing-box>.o8-routing{flex:none;}
+.o8-routing{display:grid;grid-template-columns:minmax(280px,1fr) minmax(280px,1fr) minmax(340px,1.3fr);gap:14px;width:100%;align-items:start;}
+.o8-tier h4{margin:0 0 4px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;}
+.o8-tier.tone-violet h4{color:#b39ddb;}
+.o8-tier.tone-green h4{color:#7fbf8e;}
+.o8-route{display:grid;grid-template-columns:86px minmax(0,1fr) 92px;gap:6px;align-items:center;height:26px;opacity:.5;}
+.o8-route.live{opacity:1;}
+.tier-routes .o8-route{grid-template-columns:minmax(110px,.8fr) minmax(0,1fr) 92px;}
+.o8-route:hover,.o8-route:focus-within{opacity:1;}
+.o8-route-from{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;min-width:0;}
+.o8-route-from small{color:var(--muted);font-size:10px;width:8px;}
+.o8-route-from .o8-route-pick{flex:1;min-width:0;}
+.o8-route-pick{font-size:12px;height:22px;min-height:0;padding:0 4px;background:#1c1a18;color:inherit;border:1px solid #3a3530;border-radius:3px;width:100%;min-width:0;}
+.o8-route-fixed,.o8-amt-fixed{font-size:12px;color:var(--muted);padding-left:5px;}
+.o8-amt{position:relative;height:20px;background:#1c1a18;border:1px solid #3a3530;border-radius:3px;cursor:ew-resize;touch-action:none;user-select:none;overflow:hidden;}
+.o8-amt:focus-visible{outline:1px solid #f3d38a;}
+.o8-amt.bipolar::before{content:'';position:absolute;left:50%;top:0;bottom:0;width:1px;background:#4a443d;}
+.o8-amt i{position:absolute;top:0;bottom:0;background:#7fbf8e55;pointer-events:none;}
+.tone-violet .o8-amt i{background:#a07fd655;}
+.o8-amt output{position:relative;display:block;text-align:center;font-size:11px;line-height:18px;pointer-events:none;}
+.o8-seqbox{position:absolute;top:0;left:0;z-index:55;width:1040px;max-width:none;background:#141210;border:1px solid #4a3a2c;border-radius:14px;box-shadow:0 18px 50px #000a;padding:0 12px 12px;color:#e8e0d4;}
+.o8-seqbox-head{display:flex;align-items:center;gap:12px;margin:0 -12px 10px;padding:6px 10px 6px 16px;border-bottom:1px solid #2e2620;cursor:grab;touch-action:none;user-select:none;}
+.o8-seqbox-head:active{cursor:grabbing;}
+.o8-seqbox-head h2{margin:0;font-size:15px;letter-spacing:.04em;}
+.o8-seqbox-state{margin-right:auto;font-size:12px;color:#a8978a;}
+.o8-seqbox-head .close{min-height:30px;font-size:18px;line-height:1;padding:0 10px;}
+.o8-seqbox{width:auto;}
+.o8-seqbox .group{margin:0;}
+.o8-sb-row{display:flex;gap:10px;align-items:stretch;}
+/* every group fills the row's height and centres its controls in it, so faders sit at one height across the groups */
+.o8-sb-row>.group{display:flex;flex-direction:column;}
+.o8-sb-row>.group>.group-controls{flex:1;flex-wrap:nowrap;max-width:none;align-items:center;}
+.o8-stack{display:flex;flex-direction:column;gap:14px;align-items:center;}
+.o8-stack .choice-buttons{height:auto;}
+/* the tracks: routing-matrix cells, square, with the panel's knobs at the end of each row */
+.o8-seq .rmx-head,.o8-seq .rmx-row{gap:4px;}
+.o8-seq .rmx-row{min-height:76px;}
+.o8-seq .rmx-source{font-size:14px;text-align:center;}
+.o8-seq .rmx-cell .rmx-text{font-size:12px;}
+.o8-seq .rmx-cell{height:72px;align-self:center;}
+.o8-seq .rmx-cell.rest{color:#c9a7ff;background:repeating-linear-gradient(135deg,#1e1b27 0 4px,#2a2340 4px 7px);border-color:#7b66c4;}
+.o8-seq .rmx-cell.now{box-shadow:0 0 0 2px #f3d38a;}
+.o8-seq .dial .fader-label{display:none;}
+/* the display's list: an invisible menu over the display, so a tap opens it */
+.o8-send .oled{cursor:pointer;}
+.o8-send .oled select{position:absolute;inset:0;opacity:0;cursor:pointer;}
+html.learning .learnable{outline:2px solid #e0a526;outline-offset:2px;cursor:crosshair;}
+html.learning .unlearnable{opacity:.35;}
+
 /* Silverbox on the drum machines' two-device layout: one voice, so a narrow strip rather than sixteen */
 .drums.tb303 .split{--pad:clamp(17px,1.5vw,22px);}
 .drums.tb303 .dm-voices{justify-content:center;gap:28px;}
@@ -1320,3 +1389,88 @@ label.inline.toggle{min-height:32px;}label.inline.toggle em{font-style:normal;co
 .wt .diy-box[data-box=padoffs] .dial svg{width:56px;height:56px;margin:-10px;flex:none;}
 /* the panel is all controls: a drag on it never selects text */
 .wt .workspace,.wt .workspace *{-webkit-user-select:none;user-select:none;}
+
+/* the keybed's controller deck (KeybedDeck.jsx): a 61-key controller's top panel in one band along the top of the keyboard box,
+   touch-sized (keys 64 x 58, pads 60); it wraps onto a second line in a narrow window */
+.kdeck{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:center;padding:10px 12px 12px;margin-bottom:8px;border-bottom:1px solid #2e2b27;}
+.kdeck .s8-keys,.kdeck .s8-transport{gap:6px;}
+.kdeck .s8-keys button,.kdeck .tp{min-height:58px;}
+.kdeck .s8-keys button b{font-size:15px;}
+.kdeck .s8-keys button small,.kdeck .tp small{font-size:10px;letter-spacing:.06em;}
+.kdeck .tp b{font-size:20px;}
+.kdeck-display{flex:none;width:274px;display:flex;flex-direction:column;gap:6px;}
+.kdeck .kdeck-keys{grid-template-columns:repeat(4,64px);}
+.kdeck .kdeck-screen{min-height:0;font-size:11px;}
+.kdeck .kdeck-screen .oled-line.l1{font-size:14px;white-space:normal;line-height:1.25;min-height:2.5em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.kdeck .kdeck-screen .oled-values{margin-top:4px;padding-top:4px;}
+.kdeck-centre{flex:none;display:flex;flex-direction:column;gap:6px;}
+.kdeck-encrow{display:flex;gap:6px;align-items:center;}
+.kdeck-knobs{display:grid;grid-template-columns:repeat(8,60px);gap:6px;margin-left:70px;justify-items:center;}
+/* the six mode buttons under the screen, and the encoder bank's small ▲▼ */
+.kdeck .kdeck-six{grid-template-columns:repeat(3,72px);}
+.kdeck .kdeck-six button b{font-size:13px;}
+.kdeck .kdeck-encrow .kdeck-side button{min-height:36px;}
+.kdeck .s8-keys button:disabled,.kdeck .tp:disabled{opacity:.4;cursor:default;}
+.kdeck-padrow{display:flex;gap:6px;align-items:stretch;}
+.kdeck .kdeck-side{grid-template-columns:64px;grid-auto-rows:1fr;}
+.kdeck .kdeck-pads{grid-template-columns:repeat(8,60px);grid-auto-rows:60px;gap:6px;overflow:visible;}
+.kdeck-pads .cell{border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:color-mix(in srgb,var(--voice),#fff 55%);background:color-mix(in srgb,var(--voice) 12%,#24221f);border-color:color-mix(in srgb,var(--voice) 30%,#33302b);}
+.kdeck-pads .cell.on{color:#16120c;background:linear-gradient(180deg,color-mix(in srgb,var(--voice),#fff 28%),var(--voice) 70%);border-color:color-mix(in srgb,var(--voice),#fff 50%);box-shadow:0 0 9px color-mix(in srgb,var(--voice) 55%,transparent);}
+.kdeck-pads .cell b{font-size:13px;font-weight:700;line-height:1.1;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
+.kdeck-pads .cell small{font-size:9px;letter-spacing:.06em;text-transform:uppercase;opacity:.7;white-space:nowrap;max-width:100%;overflow:hidden;}
+.kdeck-pads .cell.empty{opacity:.55;}
+/* the root chords at both ends of a chord row are brighter, as on the controller */
+.kdeck-pads .cell.root:not(.on){background:color-mix(in srgb,var(--voice) 30%,#24221f);border-color:color-mix(in srgb,var(--voice) 70%,#33302b);}
+/* keys the deck's scale mode leaves silent */
+.stage-row .lab-piano button.white.silent{background:#8d8a84;}
+.stage-row .lab-piano button.black.silent{background:#0d0d0c;opacity:.55;}
+/* a key flashes while it waits (scale settings, a chord being stored) */
+.kdeck .s8-keys button.flash{animation:kdeck-flash 1s steps(2,jump-none) infinite;}
+@keyframes kdeck-flash{50%{filter:brightness(.55);}}
+.kdeck-pads .cell.long b{white-space:normal;font-size:10.5px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.kdeck-pads .cell.void{background:transparent;border-color:#24221f;}
+/* the transport in a block of its own */
+.kdeck .kdeck-block{flex:none;grid-template-columns:repeat(4,64px);padding:6px;border:1px solid #2e2b27;border-radius:10px;background:#1a1916;}
+.kdeck-faders{flex:none;display:flex;gap:4px;align-items:flex-start;}
+.kdeck-faders .fader{width:42px;}
+.kdeck-faders .fader-track{height:110px;min-height:110px;flex:none;}
+.kdeck-strip{display:flex;flex-direction:column;align-items:center;gap:6px;}
+.kdeck .kdeck-strip .s8-keys{grid-template-columns:42px;}
+.kdeck .kdeck-strip .s8-keys button{min-height:30px;padding:2px 0;}
+.kdeck .kdeck-strip .s8-keys button b{font-size:10px;}
+/* the auto play box: phrases, where the chords come from, the progression and its chords */
+.autoplay-box{width:max-content;max-width:100%;justify-self:center;align-self:center;gap:6px;padding:4px 12px 10px;}
+.autoplay-settings{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:13px;}
+.autoplay-settings label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);}
+.autoplay-settings select{min-height:32px;padding:4px 8px;color:var(--ink,inherit);}
+.autoplay-progression{display:inline-flex;align-items:center;gap:4px;}
+.autoplay-progression>button{min-width:32px;min-height:32px;padding:0;}
+.autoplay-source{color:var(--muted);}
+.autoplay-source b{color:var(--focus);font-weight:600;}
+.autoplay-box .dock-chords{flex-wrap:wrap;}
+/* auto play as the deck's first region: the phrases in two columns, then the chord source, the progression and its chords */
+.kdeck-autoplay{flex:none;width:236px;display:flex;flex-direction:column;gap:6px;font-size:12px;}
+.kdeck-autoplay .dock-phrases{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.kdeck-autoplay .dock-phrases .dock-label{grid-column:1/-1;letter-spacing:.2em;font-size:10px;color:#cdb98a;}
+.kdeck-autoplay .dock-phrases button{min-height:34px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;font-size:13px;}
+.kdeck-autoplay .dock-phrases b{color:var(--focus);font-size:12px;}
+.kdeck-autoplay .dock-phrases button.on{background:var(--focus);color:#1b1914;}
+.kdeck-autoplay .dock-phrases button.on b{color:inherit;}
+.kdeck-autoplay .autoplay-settings{flex-direction:column;align-items:stretch;gap:6px;font-size:12px;}
+.kdeck-autoplay .autoplay-progression{display:grid;grid-template-columns:30px 1fr 30px;}
+.kdeck-autoplay .autoplay-progression label{display:block;min-width:0;}
+.kdeck-autoplay .autoplay-progression label select{width:100%;}
+.kdeck-autoplay .autoplay-settings select{min-height:30px;padding:2px 6px;}
+.kdeck-autoplay .autoplay-progression>button{min-width:30px;min-height:30px;padding:0;}
+.kdeck-autoplay .dock-chords{flex-wrap:wrap;}
+/* auto play in the keyboard box's head: phrases, chord source and progression, chords, in one wrapping row */
+.autoplay-inline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;flex:1;min-width:0;}
+.autoplay-inline .autoplay-settings select{min-height:30px;padding:2px 6px;}
+.autoplay-inline .autoplay-progression>button{min-width:30px;min-height:30px;}
+/* no head content (the deck holds auto play): no row, the ⚙ sits in the box's top-right corner */
+.keybox{position:relative;}
+.keybox-head.bare{position:absolute;top:6px;right:14px;z-index:3;height:0;overflow:visible;}
+.keybox-head.bare .keybox-cog>button{min-height:26px;padding:0 7px;}
+/* a hosted synth's own header buttons (the Oracle 8's Sequencer) at the end of its sound bar */
+.bound-extras{display:inline-flex;gap:6px;margin-left:auto;align-items:center;}
+.bound-extras button{min-height:30px;padding:2px 10px;font-size:13px;}

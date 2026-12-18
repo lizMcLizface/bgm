@@ -33,15 +33,17 @@ export function OledPicker(props){
   </div>;
 }
 
-export function PresetKnob({onStep,label='Scroll through sounds'}){
- const [angle,setAngle]=useState(0),drag=useRef(null);
- const turn=dir=>{setAngle(a=>a+dir*24);onStep(dir);};
- const down=e=>{if(e.button>0)return;e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);e.currentTarget.focus({preventScroll:true});drag.current={id:e.pointerId,y:e.clientY};};
+// onHold (optional): holding the knob still for 0.6 s calls it instead (the Oracle 8's tracks: learn a destination)
+export function PresetKnob({onStep,onHold,label='Scroll through sounds',title='Turn to step through the options (drag, wheel or arrow keys)'}){
+ const [angle,setAngle]=useState(0),drag=useRef(null),hold=useRef(0);
+ const turn=dir=>{clearTimeout(hold.current);setAngle(a=>a+dir*24);onStep(dir);};
+ const down=e=>{if(e.button>0)return;e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);e.currentTarget.focus({preventScroll:true});drag.current={id:e.pointerId,y:e.clientY};
+  if(onHold)hold.current=setTimeout(()=>{drag.current=null;onHold();},600);};
  const move=e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dy=d.y-e.clientY;if(Math.abs(dy)>=14){turn(dy>0?1:-1);d.y=e.clientY;}};
- const up=e=>{if(drag.current?.id===e.pointerId)drag.current=null;};
+ const up=e=>{clearTimeout(hold.current);if(drag.current?.id===e.pointerId)drag.current=null;};
  const wheel=useRef(0);
- return <div className="preset-knob" role="spinbutton" tabIndex={0} aria-label={label} title="Turn to step through the options (drag, wheel or arrow keys)"
-  onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+ return <div className="preset-knob" role="spinbutton" tabIndex={0} aria-label={label} title={title}
+  onContextMenu={onHold?e=>e.preventDefault():undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
   onWheel={e=>{wheel.current+=e.deltaY;if(Math.abs(wheel.current)>=40){turn(wheel.current<0?1:-1);wheel.current=0;}}}
   onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();turn(1);}else if(e.key==='ArrowDown'||e.key==='ArrowLeft'){e.preventDefault();e.stopPropagation();turn(-1);}}}>
   <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><g transform={`rotate(${angle} 24 24)`}>

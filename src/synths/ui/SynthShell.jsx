@@ -3,7 +3,7 @@ import {Fader,Choice,Toggle,Lever,Dial,Ribbon,TouchPad} from './controls';
 import {startLiveSynth} from '../engine/liveSynth';
 import {Performer} from '../engine/performer';
 import {createPhraseRunner,phraseForCode} from './phraseRunner';
-import {AutoPlay,ChordChips} from './PhraseDock';
+import {AutoPlayBox} from './PhraseDock';
 import {recalledContext} from '../../app/auditionPhrases';
 import {buildContext,DEFAULT_HARMONY} from '../../app/harmonyContext';
 import {LabMidi,bindLabKeyboard,mapVelocity} from '../../labs/input';
@@ -13,6 +13,8 @@ import Scope from './Scope';
 import {usePanelKit} from './panelKit';
 import SetupPopover from './SetupPopover';
 import StageKeys from './StageKeys';
+import KeybedDeck from './KeybedDeck';
+import {useDeck,deckContext} from './useDeck';
 import ComparisonPresets from './ComparisonPresets';
 import EnvShapeEditor from './EnvShapeEditor';
 import useDraggable from './useDraggable';
@@ -33,7 +35,7 @@ import EmbeddedShell,{useEnsemblePanel} from './EmbeddedShell';
 // Everything a /synths page shares: audio start, MIDI piano, computer keys,
 // sounds (factory + saved), setup, the ribbon/pad/keys strip and screen wake.
 // A page supplies its synth definition and draws its own panel.
-import {SETUP_KEY,SETUP,CURVES,computerKeyVelocity} from './setup';
+import {SETUP_KEY,SETUP,CURVES,computerKeyVelocity,migrateSetup} from './setup';
 export {SETUP_KEY};
 // the comparison-bank bar (Compare presets) is hidden for now; its code stays
 const SHOW_COMPARISON=false;
@@ -53,6 +55,8 @@ function clearComparisonLink(){
  * same note/control/scope contract as startLiveSynth.
  * onChoose(sound): called before a sound loads (the vector synth switches waves for its own sounds).
  * engineOptions(): extra options for the engine when it starts (the vector synthesizer's waves); onEngine(live): called with the running engine; onStats(data): every engine report (the sequencer playhead); onMidiRealtime(status): MIDI clock, start, continue and stop bytes.
+ * desk({values,change,replaceValues,bound}): the page's own floating windows on the desk (the Oracle 8's sequencer box); in a host (the effects desk,
+ * /synths/all) they float on the host's desk, opened by the header extras, which then sit at the end of the sound bar, for a page marked `hosted`.
  */
 export default function SynthShell(props){
  const embedded=useEnsemblePanel();
@@ -61,7 +65,9 @@ export default function SynthShell(props){
 // The page's own panel (its sound bar, its nav and its boxes of controls: the `.rig` of the standalone page) driven by a host that owns the values and the sound, with none of
 // the page's audio, header, desk or keyboard. /synths/all draws a voice's synth this way. The host's `effects` ({open,values,onChange,instrumentSpecs,tools}) shows the effects
 // rack alongside the panel, as the page's Effects button does.
-function BoundShell({synth,className='',panelClassName='',expand,nav=null,libraries=[],picker:Picker=SoundPicker,soundsInDevice=false,toggles=false,compactRack=true,children}){
+function BoundShell({synth,className='',panelClassName='',expand,nav=null,libraries=[],picker:Picker=SoundPicker,soundsInDevice=false,toggles=false,compactRack=true,headerExtras:extras=null,desk:deskFn=null,hosted=false,children}){
+ // a page's header extras and desk windows come along into a host only where the page says they work there (`hosted`)
+ const headerExtras=hosted?extras:null,desk=hosted?deskFn:null;
  const host=useEnsemblePanel(),{values,effects}=host,{params:{BY_KEY},presets}=synth;
  const draft=useRef(values);draft.current=values;
  const replaceValues=next=>{const clean=synth.params.sanitize(next);draft.current=clean;host.onChange(clean);};
@@ -75,6 +81,7 @@ function BoundShell({synth,className='',panelClassName='',expand,nav=null,librar
     {[{id:'sounds',label:'Sounds'},...libraries].map(l=><button type="button" key={l.id} role="radio" aria-checked={shelf===l.id} onClick={()=>setShelf(l.id)}>{l.label}</button>)}
    </span>}
    {library?library.render({choose:host.choose,values,current,rack:effects?.values??{}}):<Picker synth={synth} presets={presets} mine={[]} current={current} currentCategory={host.category} choose={host.choose} remove={()=>{}} values={values} change={change} replaceValues={replaceValues} save={()=>{}}/>}
+   {headerExtras&&<span className="bound-extras">{typeof headerExtras==='function'?headerExtras({values,rack:effects?.values??{},name:current,choose:host.choose}):headerExtras}</span>}
   </nav>
  );
  const body=<>
@@ -87,10 +94,11 @@ function BoundShell({synth,className='',panelClassName='',expand,nav=null,librar
    </main>
  </>;
  const caseClass=className+(fullRack?' rack-open':'');
- return host.caseObject?<FloatingInstrumentCase object={host.caseObject} className={caseClass}>{body}</FloatingInstrumentCase>
-  :<div className={'synth instrument bound '+caseClass}><div className="rig">{body}</div></div>;
+ const floating=desk?.({values,change,replaceValues,bound:true});
+ return host.caseObject?<><FloatingInstrumentCase object={host.caseObject} className={caseClass}>{body}</FloatingInstrumentCase>{floating}</>
+  :<><div className={'synth instrument bound '+caseClass}><div className="rig">{body}</div></div>{floating}</>;
 }
-function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelClassName='',expand,libraries=[],picker:Picker=SoundPicker,gridKeys=false,toggles=false,startEngine=startLiveSynth,engineOptions,onEngine,onStats,onMidiRealtime,onComparisonWaves,initialPatch,onChoose,compactRack=true,keyboard=true,helpInBar=false,soundsInDevice=false,children}){
+function StandaloneShell({synth,className='',headerExtras=null,desk=null,nav=null,panelClassName='',expand,libraries=[],picker:Picker=SoundPicker,gridKeys=false,toggles=false,startEngine=startLiveSynth,engineOptions,onEngine,onStats,onMidiRealtime,onComparisonWaves,initialPatch,onChoose,compactRack=true,keyboard=true,helpInBar=false,soundsInDevice=false,children}){
  const {params:{BY_KEY,sanitize},presets}=synth,toPairs=synth.params.toEnginePairs??synth.params.toPairs;
  const PATCH_KEY=`synths:${synth.id}:patch`,MINE_KEY=`synths:${synth.id}:mine`;
  const [patch,setPatch]=useState(()=>{
@@ -117,7 +125,7 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
  const [sessionId]=useState(()=>globalThis.crypto?.randomUUID?.()??`rack-${Date.now()}-${Math.random().toString(36).slice(2)}`);
  const rackValues=useMemo(()=>rackForPatch(synth,patch.values,outboard,MOVED),[synth,patch.values,outboard]);
  const instrumentSpecs=useMemo(()=>instrumentSpecKeys(synth).map(k=>({...BY_KEY[k],key:'instrument.'+k,label:k.includes('chorus')?k.endsWith('Rate')?'Chorus rate':k.endsWith('Depth')?'Chorus depth':'Chorus mix':k==='reverbMix'?'Reverb mix':BY_KEY[k].label})),[synth,BY_KEY]);
- const [setup,setSetup]=useState(()=>{const stored={...SETUP,...load(SETUP_KEY,{})};if(!['auto','show','hide'].includes(stored.keys))stored.keys='auto';return stored;});
+ const [setup,setSetup]=useState(()=>{const stored={...SETUP,...migrateSetup(load(SETUP_KEY,{}))};if(!['auto','show','hide'].includes(stored.keys))stored.keys='auto';return stored;});
  const [showSetup,setShowSetup]=useState(false);
  const SHELF_KEY=`synths:${synth.id}:shelf`;
  // the instrument's case and the keyboard box can each be moved by their grip, and are remembered
@@ -145,10 +153,20 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
  const realtimeRef=useRef(onMidiRealtime);realtimeRef.current=onMidiRealtime;
  patchRef.current=patch;setupRef.current=setup;expandRef.current=expand;rackRef.current=rackValues;
  const performer=useMemo(()=>new Performer(null,{onNotes:setNotes}),[]);
+ // Part B: a second copy of the synth with a sound of its own, run only while the deck's part mode (or its arp) uses it
+ const [notesB,setNotesB]=useState([]);
+ const performerB=useMemo(()=>new Performer(null,{onNotes:setNotesB}),[]);
+ const partSounds=useMemo(()=>[...presets,...mine],[presets,mine]);
+ // the controller deck: every key goes through it (useDeck.js)
+ const decked=useDeck({shown:!!setup.keysDeck,a:performer,b:performerB,velocity:v=>velocity(v),audioContext:()=>engine.current?.context});
+ const {deck,keyFor,play,stop}=decked;
  const [audition,setAudition]=useState(()=>({follow:true,...DEFAULT_HARMONY,...load('synths:audition',{})}));
  const [phrasePlaying,setPhrasePlaying]=useState(null);
  const [chordPick,setChordPick]=useState(0); // 0: none, else the dock's chord (1-4) shown on the keys
- const context=useMemo(()=>audition.follow?recalledContext():buildContext(audition),[audition]);
+ // the phrases play over the keys deck's scale when it has one of its own, else the main page's or the chosen key; every chord of
+ // the progression, not only its first four
+ const deckScale=deck?.own?{tonic:deck.tonic,steps:deck.steps,name:deck.scaleName,pcs:deck.pcs}:null;
+ const context=useMemo(()=>deckContext(deck,audition.follow?recalledContext():buildContext(audition,{limit:Infinity}),audition.progression),[audition,JSON.stringify(deckScale)]);// eslint-disable-line react-hooks/exhaustive-deps
  const contextRef=useRef(context);contextRef.current=context;
  const phrases=useMemo(()=>createPhraseRunner(performer,{context:()=>contextRef.current,onState:setPhrasePlaying}),[performer]);
  const changeAudition=next=>{setAudition(next);save('synths:audition',next);};
@@ -217,13 +235,13 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
  const midiRef=useRef(null),programRef=useRef(null);
  useEffect(()=>{
   const m=new LabMidi({
-   on:(key,note,v)=>performer.down(key,note,velocity(v)),
-   off:key=>performer.up(key),
+   on:(key,note,v)=>play(key,note,velocity(v)),
+   off:key=>stop(key),
    sustain:down=>{setPedal(down);performer.control('sustain',down?1:0);},
    control:(name,value)=>{
     if(name==='bend')performer.source('wheel',value/2*setupRef.current.wheelRange);
     else if(name==='pressure')performer.source('aftertouch',value);
-    else if(name==='motion')performer.source('wheelMod',value);
+    else if(name==='motion'){performer.source('wheelMod',value);decked.mod(value);}
     else if(name==='level')performer.control('expression',value);
     else if(name==='brightness')performer.control('brightness',value);
    },
@@ -235,7 +253,7 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
    onStatus:inputs=>setMidi({inputs,status:inputs.length?`${inputs.length} MIDI input${inputs.length>1?'s':''} connected.`:'MIDI ready · plug in your piano.'}),
   });
   m.selected=setupRef.current.midiDevice;m.channel=setupRef.current.midiChannel;midiRef.current=m;
-  const keyboard=bindLabKeyboard(window,{on:(key,note)=>performer.down(key,note,computerKeyVelocity(setupRef.current)),off:key=>performer.up(key),panic:()=>performer.panic(),octave:()=>Math.floor(setupRef.current.keysLow/12)-1,shift:d=>setSetup(s=>({...s,keysLow:Math.min(84,Math.max(24,s.keysLow+12*d))}))});
+  const keyboard=bindLabKeyboard(window,{on:(key,note)=>play(key,note,computerKeyVelocity(setupRef.current)),off:key=>stop(key),panic:()=>{performer.panic();performerB.panic();},octave:()=>Math.floor(setupRef.current.keysLow/12)-1,shift:d=>setSetup(s=>({...s,keysLow:Math.min(84,Math.max(24,s.keysLow+12*d))}))});
   const blur=()=>performer.releaseLocal();window.addEventListener('blur',blur);
   return ()=>{keyboard();m.dispose();window.removeEventListener('blur',blur);performer.panic();engine.current?.close();engine.current=null;};
  },[performer,velocity]);
@@ -299,6 +317,26 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
    .catch(e=>setAudio({state:'error',message:e.message}));
   if(!midiRef.current.access)connectMidi();
  };
+ // Part B's engine: on the same audio as Part A's, started when the deck first uses Part B and closed when it stops
+ const engineB=useRef(null),partBSound=partSounds[deck?.partSound??0]??partSounds[0];
+ const usesB=audio.state==='on'&&!!deck&&(deck.part!=='a'||(deck.arp&&deck.arpPart==='b'));
+ useEffect(()=>{
+  if(!usesB||!engine.current?.context)return;
+  let live=null,alive=true;
+  startEngine({model:synth.model,params:toPairs(partBSound.values),rack:rackRef.current,...(engineOptions?.()??{}),context:engine.current.context,latency:setupRef.current.latency})
+   .then(e=>{if(!alive){e.close();return;}live=e;engineB.current=e;e.setParams(toPairs(partBSound.values));e.setRack(rackRef.current);performerB.setTarget(e);})
+   .catch(()=>{});
+  return ()=>{alive=false;performerB.releaseAll();performerB.setTarget(null);engineB.current=null;live?.close();};
+ },[usesB]);// eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{engineB.current?.setParams(toPairs(partBSound.values));},[partBSound,toPairs]);
+ useEffect(()=>{engineB.current?.setRack(rackValues);},[rackValues]);
+ // the deck's key velocity curve is the page's
+ // (only when it is changed on the deck: the page's own setting stands until then)
+ const lastCurve=useRef(undefined);
+ useEffect(()=>{const c=deck?.keyCurve;if(lastCurve.current!==undefined&&c&&c!==setupRef.current.velocity)setSetup(s=>({...s,velocity:c}));if(c)lastCurve.current=c;},[deck?.keyCurve]);
+ // auto play: a region of the controller deck while it is shown, else a row in the keyboard box's head
+ const autoplay=inDeck=><AutoPlayBox inDeck={inDeck} playing={phrasePlaying} onPlay={id=>{if(audio.state==='on')phrases.play(id);}} onStop={()=>phrases.stop()} sounds={{make:makeSound,canMake:!!synth.generate}}
+  context={context} audition={audition} onAudition={changeAudition} deckScale={deckScale} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)}/>;
  const updateSetup=(key,value)=>{
   setSetup(s=>({...s,[key]:value}));
   if(key==='midiDevice'){performer.releaseAll();midiRef.current.selected=value;}
@@ -336,7 +374,7 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
    <button type="button" aria-pressed={showEffects} aria-label="Effects rack" onClick={()=>setShowEffects(v=>!v)}>Effects</button>
    <button type="button" aria-pressed={scope} onClick={toggleScope} title="Oscilloscope and spectrum">Scope</button>
    <button type="button" aria-pressed={showSetup} onClick={()=>setShowSetup(v=>!v)} aria-label="Setup">⚙</button>
-   <button type="button" onClick={()=>{phrases.stop();performer.panic();}} title="Silence everything (Esc)">Panic</button>
+   <button type="button" onClick={()=>{phrases.stop();performer.panic();performerB.panic();}} title="Silence everything (Esc)">Panic</button>
    <button type="button" onClick={fullscreen} aria-label="Full screen">⛶</button>
    {keyboard&&helpInBar&&<span className="help-wrap" ref={helpRef}>
     <button type="button" aria-pressed={showHelp} aria-expanded={showHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={()=>setShowHelp(v=>!v)}>?</button>
@@ -348,6 +386,7 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
   <Desk>
   {SHOW_COMPARISON&&<ComparisonPresets synth={synth} choose={choose} onWaves={onComparisonWaves} onBusy={setComparisonPending} patch={patch}/>}
 
+  {desk?.({values:patch.values,change,replaceValues})}
   {scope&&<Scope engine={engine} audio={audio.state} onClose={toggleScope} keyHz={()=>performer.lastNote==null?0:440*2**((performer.lastNote-69)/12)}/>}
 
   <div className="rig" ref={rigDrag.ref} style={rigDrag.style}>
@@ -367,12 +406,10 @@ function StandaloneShell({synth,className='',headerExtras=null,nav=null,panelCla
   {showSetup&&<SetupPopover midi={midi} setup={setup} updateSetup={updateSetup} connectMidi={connectMidi} audio={audio} start={start} onClose={()=>setShowSetup(false)}/>}
 
   <footer className="perform">
-   {showKeys&&<StageKeys drag={keysDrag} size={setup.keysSize} controls={setup.keysControls} onLayout={updateSetup} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} notes={notes} context={context} chord={chordPick}
-    onDown={(key,note,v)=>performer.down(key,note,velocity(v??.75))} onUp={key=>performer.up(key)} onMod={v=>performer.source('wheelMod',v)}
-    head={<>
-     <AutoPlay playing={phrasePlaying} onPlay={id=>{if(audio.state==='on')phrases.play(id);}} onStop={()=>phrases.stop()} sounds={{make:makeSound,canMake:!!synth.generate}}/>
-     <ChordChips context={context} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)} audition={audition} onAudition={changeAudition}/>
-    </>}
+   {showKeys&&<StageKeys drag={keysDrag} size={setup.keysSize} controls={setup.keysControls} deck={<KeybedDeck autoplay={autoplay(true)} context={context} {...decked.deckProps}
+     sound={{specs:BY_KEY,values:patch.values,change,tempoKey:['tempo','bpm'].find(k=>typeof patch.values[k]==='number')}} partSounds={partSounds.map(p=>p.name)}/>} keyFor={keyFor} deckShown={!!setup.keysDeck} onLayout={updateSetup} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} {...decked.lit([...notes,...notesB])} context={context} chord={chordPick}
+    onDown={(key,note,v)=>play(key,note,velocity(v??.75))} onUp={key=>stop(key)} onMod={v=>{performer.source('wheelMod',v);decked.mod(v);}}
+    head={setup.keysDeck?null:autoplay(false)}
     left={<Ribbon vertical range={setup.ribbonRange} onBend={b=>performer.source('ribbon',b)}/>}
     right={<TouchPad onTouch={(pressure,mod)=>{performer.source('pad',pressure);performer.source('padMod',mod);}}/>}/>}
    {keyboard&&!helpInBar&&<p className="dock-keys stage-help">`Keys: 1–5 phrases · Esc stops · ${gridKeys?"← → patch · ↑ ↓ bank":"← → sound · ↑ ↓ kind"}${synth.generate?' · N new sound':''} · A S D F G H J K play notes (W E T Y U black keys) · Z X octave${midi.inputs.length?' · your MIDI keyboard plays too':''}`</p>}

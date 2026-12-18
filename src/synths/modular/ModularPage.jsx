@@ -2,9 +2,11 @@ import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} fro
 import {LabMidi,bindLabKeyboard,mapVelocity} from '../../labs/input';
 import StageKeys from '../ui/StageKeys';
 import SetupPopover from '../ui/SetupPopover';
-import {AutoPlay,ChordChips} from '../ui/PhraseDock';
+import {AutoPlay,ChordChips,AutoPlayBox} from '../ui/PhraseDock';
+import KeybedDeck from '../ui/KeybedDeck';
+import {useDeck,deckContext} from '../ui/useDeck';
 import {createPhraseRunner,phraseForCode} from '../ui/phraseRunner';
-import {SETUP,SETUP_KEY,CURVES,computerKeyVelocity} from '../ui/setup';
+import {SETUP,SETUP_KEY,CURVES,computerKeyVelocity,migrateSetup} from '../ui/setup';
 import {Ribbon,TouchPad} from '../ui/controls';
 import {recalledContext} from '../../app/auditionPhrases';
 import {buildContext,DEFAULT_HARMONY} from '../../app/harmonyContext';
@@ -69,12 +71,15 @@ export default function ModularPage(){
 
  // ---- keyboard: last-note priority, as a monophonic Moog keyboard. The keybed, its setup, the phrases and the chord strip
  // are the ones every /synths page shares.
- const [setup,setSetup]=useState(()=>({...SETUP,...load(SETUP_KEY,{})}));
+ const [setup,setSetup]=useState(()=>({...SETUP,...migrateSetup(load(SETUP_KEY,{}))}));
  const setupRef=useRef(setup);setupRef.current=setup;
  useEffect(()=>{save(SETUP_KEY,{...load(SETUP_KEY,{}),...setup});},[setup]);
  const [showSetup,setShowSetup]=useState(false);
  const [audition,setAudition]=useState(()=>({follow:true,...DEFAULT_HARMONY,...load('synths:audition',{})}));
- const context=useMemo(()=>audition.follow?recalledContext():buildContext(audition),[audition]);
+ // the controller deck: every key goes through it (useDeck.js); one voice, so its chords and parts end in last-note priority
+ const decked=useDeck({shown:!!setup.keysDeck,a:{down:(id,n,v)=>press(id,n,v),up:id=>release(id)},velocity:v=>mapVelocity(v,CURVES[setupRef.current.velocity]??CURVES.normal),audioContext:()=>engine.current?.ctx});
+ const deckKey=decked.deck?.own?`${decked.deck.tonic}|${decked.deck.steps?.join()}|${decked.deck.scaleName}`:'';
+ const context=useMemo(()=>deckContext(decked.deck,audition.follow?recalledContext():buildContext(audition,{limit:Infinity}),audition.progression),[audition,deckKey]);// eslint-disable-line react-hooks/exhaustive-deps
  const contextRef=useRef(context);contextRef.current=context;
  const changeAudition=next=>{setAudition(next);save('synths:audition',next);};
  const [chordPick,setChordPick]=useState(0),[phrasePlaying,setPhrasePlaying]=useState(null);
@@ -106,7 +111,7 @@ export default function ModularPage(){
  const phrases=useMemo(()=>createPhraseRunner(performer,{context:()=>contextRef.current,onState:setPhrasePlaying}),[performer]);
  const playPhrase=useCallback(async id=>{if(!engine.current?.ctx&&!await startAudio())return;phrases.play(id);},[phrases,startAudio]);
  useEffect(()=>{
-  const keyboard=bindLabKeyboard(window,{on:(id,n)=>press(id,n,computerKeyVelocity(setupRef.current)),off:release,panic,
+  const keyboard=bindLabKeyboard(window,{on:(id,n)=>decked.play(id,n,computerKeyVelocity(setupRef.current)),off:decked.stop,panic,
    octave:()=>Math.floor(setupRef.current.keysLow/12)-1,shift:d=>setSetup(s=>({...s,keysLow:Math.min(84,Math.max(24,s.keysLow+12*d))}))});
   // 1-5 play the phrases, Escape stops them
   const phraseKey=e=>{
@@ -121,7 +126,7 @@ export default function ModularPage(){
  const [midiInfo,setMidiInfo]=useState({inputs:[],status:'Not connected.'});
  const connectMidi=useCallback(async()=>{
   if(!midiRef.current){
-   const m=midiRef.current=new LabMidi({on:(id,n,v)=>press(id,n,velocity(v)),off:release,sustain:()=>{},panic,
+   const m=midiRef.current=new LabMidi({on:(id,n,v)=>decked.play(id,n,velocity(v)),off:decked.stop,sustain:()=>{},panic,
     control:(kind,v)=>{if(kind==='motion')source('wheelMod',v);else if(kind==='bend')source('wheel',v/2*setupRef.current.wheelRange);},
     onStatus:inputs=>{setMidiInfo({inputs,status:inputs.length?`${inputs.length} MIDI input${inputs.length>1?'s':''} connected.`:'MIDI ready · plug in your piano.'});setMidi(inputs.length?inputs.map(i=>i.name).join(', '):'');}});
    m.selected=setupRef.current.midiDevice;m.channel=setupRef.current.midiChannel;
@@ -234,11 +239,12 @@ export default function ModularPage(){
   {showSetup&&<SetupPopover midi={midiInfo} setup={setup} updateSetup={updateSetup} connectMidi={connectMidi} audio={{state:power?'on':'off',message:''}} start={togglePower} onClose={()=>setShowSetup(false)}/>}
   <footer className="perform mod-perform" ref={footRef}>
    <div className="mod-keyscale" style={{zoom:keyZoom}}><StageKeys size={setup.keysSize} controls={setup.keysControls} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} onLayout={updateSetup}
-    notes={held} context={context} chord={chordPick}
-    onDown={(id,n,v)=>press(id,n,velocity(v??.75))} onUp={release} onMod={v=>source('wheelMod',v)}
+    {...decked.lit(held)} context={context} chord={chordPick} keyFor={decked.keyFor} deckShown={!!setup.keysDeck}
+    deck={<KeybedDeck autoplay={<AutoPlayBox inDeck playing={phrasePlaying} onPlay={playPhrase} onStop={()=>phrases.stop()} context={context} audition={audition} onAudition={changeAudition} deckScale={decked.deck?.own?decked.deck:null} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)}/>} context={context} {...decked.deckProps}/>}
+    onDown={(id,n,v)=>decked.play(id,n,velocity(v??.75))} onUp={decked.stop} onMod={v=>{source('wheelMod',v);decked.mod(v);}}
     left={<Ribbon vertical range={setup.ribbonRange} onBend={b=>source('ribbon',b)}/>}
     right={<TouchPad onTouch={(pressure,mod)=>source('padMod',mod)}/>}
-    head={<>
+    head={setup.keysDeck?null:<>
      <AutoPlay playing={phrasePlaying} onPlay={playPhrase} onStop={()=>phrases.stop()}/>
      <ChordChips context={context} chordPick={chordPick} onChordPick={i=>setChordPick(p=>p===i?0:i)} audition={audition} onAudition={changeAudition}/>
     </>}/></div>

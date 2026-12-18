@@ -45,3 +45,38 @@ export function ChordChips({context,chordPick=0,onChordPick,audition,onAudition,
   <span className="dock-chords" role="group" aria-label="Show a chord on the keys">{context.chords.map((c,i)=><button type="button" key={i} aria-pressed={chordPick===i+1} title="Show this chord on the keys" onClick={()=>onChordPick?.(i+1)}><b>{c.name}</b><small>{c.numeral}</small></button>)}</span>
  </span>;
 }
+
+// The auto play box: the five phrases, the chords they play over and the progression, in a box of its own that can be moved
+// about the desk. The key and scale come from the keys deck when it has a scale of its own (its Root knob set to a note), else
+// from the main page or from "My own" here; the progression is chosen here (stepped with ‹ ›), except while following the main
+// page, whose song brings its own. With the deck shown it always has a key and scale, so the phrases play over it.
+const LENGTHS=[...new Set(PROGRESSIONS.map(p=>p.length))].sort((a,b)=>a-b);
+export function AutoPlayBox({drag,inDeck=false,playing,onPlay,onStop,sounds,context,audition,onAudition,deckScale,chordPick=0,onChordPick,followLabel='Main page’s'}){
+ const set=changes=>onAudition({...audition,...changes});
+ const pickable=!!deckScale||!audition.follow,n=PROGRESSIONS.length;
+ const step=d=>set({progression:((audition.progression??0)+d+n)%n});
+ // in a box of its own with `drag`, else one row in the keyboard box's head
+ const Tag=drag?'section':'div';
+ return <Tag className={drag?'keybox autoplay-box':inDeck?'kdeck-autoplay':'autoplay-inline'} role={inDeck?'group':undefined} data-desk-item={drag?'':undefined} ref={drag?.ref} style={drag?.style} aria-label="Auto play">
+  {drag&&<div className="grip keys-grip" {...drag.handle} role="presentation"><i/></div>}
+  <AutoPlay playing={playing} onPlay={onPlay} onStop={onStop} sounds={sounds}/>
+  <div className="autoplay-settings">
+   {deckScale?<span className="autoplay-source" title="Change it with the deck's Scale knobs (Root, Scale)">Key and scale from the keys deck: <b>{context.key}</b></span>:<>
+    <label>Chords<select value={audition.follow?'main':'own'} onChange={e=>set({follow:e.target.value==='main'})} aria-label="Where the key and chords come from">
+     <option value="main">{followLabel}</option><option value="own">My own</option></select></label>
+    {!audition.follow&&<>
+     <label>Key<select value={audition.tonic} onChange={e=>set({tonic:Number(e.target.value)})}>{TONIC_NAMES.map((nm,pc)=><option key={pc} value={pc}>{nm}</option>)}</select></label>
+     <label>Scale<select value={audition.mode} onChange={e=>set({mode:e.target.value})}>{SCALE_FAMILIES.map(f=><optgroup key={f.family} label={f.family}>{f.modes.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>)}</select></label>
+    </>}
+   </>}
+   <span className="autoplay-progression" title={pickable?'The chords the phrases play over':'The main page\'s song brings its own chords: choose My own to pick a progression'}>
+    <button type="button" disabled={!pickable} onClick={()=>step(-1)} aria-label="Previous progression">‹</button>
+    <label>Progression<select disabled={!pickable} value={audition.progression} onChange={e=>set({progression:Number(e.target.value)})}>
+     {LENGTHS.map(len=><optgroup key={len} label={`${len} chords`}>{PROGRESSIONS.map((p,i)=>p.length===len&&<option key={i} value={i}>{progressionLabel(i)}</option>)}</optgroup>)}
+    </select></label>
+    <button type="button" disabled={!pickable} onClick={()=>step(1)} aria-label="Next progression">›</button>
+   </span>
+  </div>
+  <span className="dock-chords" role="group" aria-label="Show a chord on the keys">{context.chords.map((c,i)=><button type="button" key={i} aria-pressed={chordPick===i+1} title="Show this chord on the keys" onClick={()=>onChordPick?.(i+1)}><b>{c.name}</b><small>{c.numeral}</small></button>)}</span>
+ </Tag>;
+}

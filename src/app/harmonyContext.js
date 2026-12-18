@@ -8,11 +8,17 @@ import { scaleById, scaleSemitones, spellScale, romanDegree, diatonicChord, chor
 /** Natural minor, on A, over i VI III VII. */
 export const DEFAULT_HARMONY = { tonic: 9, mode: 'Major-6', progression: 6 };
 
-export function buildContext({ tonic, mode, progression } = DEFAULT_HARMONY) {
-    const scale = scaleSemitones(scaleById(mode).intervals);
+export function buildContext({ tonic, mode, progression } = DEFAULT_HARMONY, { limit = 4 } = {}) {
+    return contextFromScale({ tonic, steps: scaleSemitones(scaleById(mode).intervals), name: scaleById(mode).name, progression }, { limit });
+}
+
+/** The same from any seven-note scale given as semitones from the tonic (the keys deck's scale, say), with every chord of the
+ *  progression when `limit` is Infinity. `scalePcs` may name the notes actually in use (a pentatonic over its seven-note family). */
+export function contextFromScale({ tonic, steps, name, progression, scalePcs }, { limit = 4 } = {}) {
+    const scale = steps;
     const names = spellScale(tonic, scale);
     const numerals = PROGRESSIONS[progression] ?? PROGRESSIONS[DEFAULT_HARMONY.progression];
-    const chords = numerals.slice(0, 4).map((numeral) => {
+    const chords = numerals.slice(0, limit).map((numeral) => {
         const degree = romanDegree(numeral);
         const offsets = diatonicChord(scale, degree, 3);
         return {
@@ -21,5 +27,5 @@ export function buildContext({ tonic, mode, progression } = DEFAULT_HARMONY) {
             pitchClasses: offsets.map((o) => (tonic + o) % 12),
         };
     });
-    return { key: `${names[0]} ${scaleById(mode).name}`, scalePcs: scale.map((st) => (tonic + st) % 12), chords };
+    return { key: `${names[0]} ${name}`, scalePcs: scalePcs ?? scale.map((st) => (tonic + st) % 12), chords };
 }

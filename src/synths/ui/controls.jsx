@@ -1,3 +1,4 @@
+// Each control names its parameter in data-key, so a page can find the control for a parameter (learn, see learn.js).
 import React,{useRef,useState} from 'react';
 import {toPosition,fromPosition,formatValue} from '../params';
 
@@ -21,12 +22,12 @@ export function Fader({spec,value,onChange,tone='cream',label=spec.label,live=nu
  const up=e=>{if(drag.current?.id===e.pointerId)drag.current=null;};
  const key=e=>{
   const step={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02,PageUp:.1,PageDown:-.1}[e.key];
-  if(step!==undefined){e.preventDefault();set(position+step);}
+  if(step!==undefined){e.preventDefault();set(position+Math.sign(step)*Math.max(Math.abs(step),spec.curve==='step'&&spec.max>spec.min?1/(spec.max-spec.min):0));}
   else if(e.key==='Home'||e.key==='End'){e.preventDefault();set(e.key==='End'?1:0);}
   else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();onChange(spec.key,spec.default);}
  };
  const from=Math.min(zero,position),to=Math.max(zero,position);
- return <div className={'fader tone-'+tone} role="slider" tabIndex={0} aria-label={label} aria-valuemin={spec.min} aria-valuemax={spec.max} aria-valuenow={+value.toFixed(4)} aria-valuetext={formatValue(spec,value)}
+ return <div data-key={spec.key} className={'fader tone-'+tone} role="slider" tabIndex={0} aria-label={label} aria-valuemin={spec.min} aria-valuemax={spec.max} aria-valuenow={+value.toFixed(4)} aria-valuetext={formatValue(spec,value)}
   onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
   <span className={'fader-value'+(live!=null?' is-live':'')}>{formatValue(spec,live??value)}</span>
   <div className="fader-track">
@@ -41,7 +42,7 @@ export function Fader({spec,value,onChange,tone='cream',label=spec.label,live=nu
 
 /** A stack of switch buttons for small choices (feet, LFO function, on/off). */
 export function Choice({spec,value,options,onChange,tone='cream',label=spec.label}){
- return <div className={'choice tone-'+tone+(options.length>4?' cols-2':'')+(options.length===2?' two':'')} role="radiogroup" aria-label={label}>
+ return <div data-key={spec.key} className={'choice tone-'+tone+(options.length>4?' cols-2':'')+(options.length===2?' two':'')} role="radiogroup" aria-label={label}>
   <div className="choice-buttons">{options.map((option,i)=><button type="button" key={option} role="radio" aria-checked={value===i} className={value===i?'on':''} onClick={()=>onChange(spec.key,i)}>{option}</button>)}</div>
   <span className="fader-label">{label}</span>
  </div>;
@@ -66,12 +67,12 @@ export function Dial({spec,value,onChange,tone='cream',label=spec.label}){
  const up=e=>{if(drag.current?.id===e.pointerId)drag.current=null;};
  const key=e=>{
   const step={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02,PageUp:.1,PageDown:-.1}[e.key];
-  if(step!==undefined){e.preventDefault();set(position+step);}
+  if(step!==undefined){e.preventDefault();set(position+Math.sign(step)*Math.max(Math.abs(step),spec.curve==='step'&&spec.max>spec.min?1/(spec.max-spec.min):0));}
   else if(e.key==='Home'||e.key==='End'){e.preventDefault();set(e.key==='End'?1:0);}
   else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();onChange(spec.key,spec.default);}
  };
  const ticks=Array.from({length:11},(_,i)=>{const a=(-135+i*27)*Math.PI/180;return [28+Math.sin(a)*22,28-Math.cos(a)*22,28+Math.sin(a)*26,28-Math.cos(a)*26];});
- return <div className={'dial tone-'+tone} role="slider" tabIndex={0} aria-label={label} aria-valuemin={spec.min} aria-valuemax={spec.max} aria-valuenow={+value.toFixed(4)} aria-valuetext={formatValue(spec,value)}
+ return <div data-key={spec.key} className={'dial tone-'+tone} role="slider" tabIndex={0} aria-label={label} aria-valuemin={spec.min} aria-valuemax={spec.max} aria-valuenow={+value.toFixed(4)} aria-valuetext={formatValue(spec,value)}
   onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
   <span className="fader-value">{formatValue(spec,value)}</span>
   <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
@@ -89,7 +90,7 @@ export function Dial({spec,value,onChange,tone='cream',label=spec.label}){
  *  current position beside it, so one button replaces a two-button switch and several can stack in a column. */
 export function Toggle({spec,value,onChange,tone='cream',label=spec.label}){
  const onOff=spec.options[0]==='Off'&&spec.options[1]==='On',on=value===1;
- return <button type="button" role="switch" aria-checked={on} aria-label={label} title={onOff?label:`${label}: ${spec.options[value]}`} className={'toggle-key tone-'+tone+(on?' on':'')+(onOff?' sq':'')} onClick={()=>onChange(spec.key,on?0:1)}>
+ return <button type="button" data-key={spec.key} role="switch" aria-checked={on} aria-label={label} title={onOff?label:`${label}: ${spec.options[value]}`} className={'toggle-key tone-'+tone+(on?' on':'')+(onOff?' sq':'')} onClick={()=>onChange(spec.key,on?0:1)}>
   {onOff?label:`${label}: ${spec.options[value]}`}
  </button>;
 }
@@ -100,7 +101,7 @@ export function Toggle({spec,value,onChange,tone='cream',label=spec.label}){
  *  last thing above the name ends, so it lines up with the faders beside it. The cap takes the colour of the area it is in. */
 export function Lever({spec,value,onChange,tone='cream',label=spec.label,children}){
  const on=value===1;
- return <div className={'lever tone-'+tone+(on?' on':'')+(children?'':' lone')}>
+ return <div data-key={spec.key} className={'lever tone-'+tone+(on?' on':'')+(children?'':' lone')}>
   <span className="lever-top"><span className="lever-name" aria-hidden={children?undefined:true}>{label}</span><span className={'lever-end'+(on?' now':'')}>{spec.options[1]}</span></span>
   <button type="button" className="lever-throw" role="switch" aria-checked={on} aria-label={label} title={`${label}: ${spec.options[value]}`} onClick={()=>onChange(spec.key,on?0:1)}>
    <span className="lever-slot"><span className="lever-stem"/><span className="lever-knob"/></span>

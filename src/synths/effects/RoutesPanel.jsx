@@ -13,7 +13,7 @@ const NOT_CONNECTED='';
  * applies op(graph) when it returns a graph and shows the error otherwise; `onDeleteUnit` removes a unit that the rack or parallel
  * view owns; `onShowNode` brings an added effect's pedal back after it was closed.
  */
-export default function RoutesPanel({graph,notice,onEdit,onDeleteUnit,onShowNode}){
+export default function RoutesPanel({sourceName='DI-Poly',graph,notice,onEdit,onDeleteUnit,onShowNode}){
  const sources=connectSources(graph),[from,setFrom]=useState('source'),sourceId=sources.some(n=>n.id===from)?from:sources[0]?.id;
  const targets=sourceId?connectTargets(graph,sourceId):[],[to,setTo]=useState(''),targetId=targets.some(n=>n.id===to)?to:targets[0]?.id??'';
  const [kind,setKind]=useState('delay'),[into,setInto]=useState(null);
@@ -24,7 +24,7 @@ export default function RoutesPanel({graph,notice,onEdit,onDeleteUnit,onShowNode
   <div className="routes-body">
    <details className="routes-help" open>
     <summary>How routing works</summary>
-    <p>Sound starts at <b>DI-Poly</b>, follows the connections below into the mixer strips, and leaves through the master insert to the output. An effect is heard only when something feeds it <i>and</i> it feeds something that reaches the mixer.</p>
+    <p>Sound starts at <b>{sourceName}</b>, follows the connections below into the mixer strips, and leaves through the master insert to the output. An effect is heard only when something feeds it <i>and</i> it feeds something that reaches the mixer.</p>
     <ol>
      <li><b>Add an effect:</b> pick it, pick the connection to put it in, press <b>Add</b>. It appears as a pedal on the bench, already in the path.</li>
      <li><b>Branch or join:</b> under <b>Connections</b>, connect any output to any input. Several connections into one input are mixed together.</li>

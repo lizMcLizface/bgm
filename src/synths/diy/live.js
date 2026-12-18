@@ -4,10 +4,43 @@ import {createWorkbenchRack} from '../effects/workbenchRack';
 import {createOutputMonitor} from '../effects/outputMonitor';
 import {POLY,FM} from './patches';
 import {tuning} from '../tuning';
+import {startLiveSynth} from '../engine/liveSynth';
+import {cleanRack} from '../effects/params';
 
 // Same source, inserts and FDN effects as the pre-existing lab renderers.
 // Only event IDs, flat panel parameters and the output scope are adapted.
-export function startDiySynth({kind,params=[],rack,instances=null,parallel=null,graph=null,latency='interactive',onStats=()=>{},onError=()=>{}}){
+// A keyboard classic (a kernel model) in place of the DIY voice: it plays into the same workbench rack, output and monitor, so the
+// effects desk can hold any of them. Its panel values go to it as they are; the classics take their controls (wheel, pressure,
+// sustain…) by the same numbers as the DIY synths.
+function startClassicSource({model,params,rack,instances,parallel,graph,latency,onStats,onError}){
+ const context=new (window.AudioContext||window.webkitAudioContext)({latencyHint:latency});
+ const resumed=context.resume();
+ let synth,outboard,monitor,output,closed=false,active=0;
+ const close=async()=>{if(closed)return;closed=true;await synth?.close();outboard?.dispose();monitor?.dispose();output?.disconnect();await context.close().catch(()=>{});};
+ return (async()=>{
+  if(!context.audioWorklet)throw Error('Audio needs HTTPS or localhost.');
+  await resumed;
+  outboard=await createWorkbenchRack(context,rack,{onError,instances,parallel,graph});
+  output=context.createGain();output.gain.value=.7;
+  monitor=await createOutputMonitor(context,peak=>onStats({active,peak,reduction:outboard.reduction,...outboard.meters}));
+  synth=await startLiveSynth({model,params,rack:cleanRack(),context,destination:outboard.input,latency,onStats:s=>{active=s.active;},onError});
+  outboard.connect(output);output.connect(monitor.node);monitor.node.connect(context.destination);
+  return {
+   context,node:synth.node,get latency(){return (context.baseLatency||0)+(context.outputLatency||0);},
+   setParam:(id,value)=>synth.setParam(id,value),setParams:pairs=>synth.setParams(pairs),
+   noteOn:(id,note,velocity)=>synth.noteOn(id,note,velocity),noteOff:id=>synth.noteOff(id),
+   pressure:(id,value)=>synth.pressure(id,value),control:(which,value)=>synth.control(which,value),
+   setRack:(values,instances,parallel=null,graph=null)=>outboard.patch(values,false,instances,parallel,graph),clearRack:()=>{outboard.clear();},
+   applyDesk:state=>outboard.applyDesk(state),openMeters:()=>outboard.openMeters(output),
+   setRackInstances:next=>outboard.setInstances(next),
+   requestScope:monitor.requestScope,requestStereoScope:monitor.requestStereoScope,
+   panic(){synth.panic();outboard.clear();active=0;},close,
+  };
+ })().catch(async error=>{await close();throw error;});
+}
+
+export function startDiySynth({kind,model=null,params=[],rack,instances=null,parallel=null,graph=null,latency='interactive',onStats=()=>{},onError=()=>{}}){
+ if(model)return startClassicSource({model,params,rack,instances,parallel,graph,latency,onStats,onError});
  const context=new (window.AudioContext||window.webkitAudioContext)({latencyHint:latency});
  const resumed=context.resume();
  const schema=kind==='fm'?FM:POLY,values=schema.params.defaultValues();

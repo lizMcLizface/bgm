@@ -61,7 +61,7 @@ const REVERB_MAP={reverbMix:['effects.reverb',1],reverbDecay:['effects.decay',1]
 // all of them keep their chorus on the panel (the FM7 and Mercury D have no delay of their own, only a reverb)
 // The wavetable synthesizer has no space of its own left: its reverb is the rack's Reverb, and its chorus (when a sound uses one) is the rack's Chorus.
 const CHORUS_MAP={chorusMix:['inserts.chorus',.8],chorusRate:['inserts.chorusRate',1],chorusDepth:['inserts.chorusDepth',8]};
-const MOVED_MAPS={cs80:REVERB_MAP,juno:REVERB_MAP,dx7:REVERB_MAP,minimoog:REVERB_MAP,prophet5:REVERB_MAP,jupiter8:REVERB_MAP,obxa:REVERB_MAP,wt:{...REVERB_MAP,...CHORUS_MAP}};
+const MOVED_MAPS={cs80:REVERB_MAP,juno:REVERB_MAP,dx7:REVERB_MAP,minimoog:REVERB_MAP,prophet5:REVERB_MAP,prophet08:REVERB_MAP,jupiter8:REVERB_MAP,obxa:REVERB_MAP,wt:{...REVERB_MAP,...CHORUS_MAP}};
 export const movesSpace=synth=>!!MOVED_MAPS[synth.id];
 /** The rack units a sound's own space settings call for, so choosing the sound brings them into the chain. */
 export const spaceUnitsUsed=(synth,values)=>movesSpace(synth)?[...(values.reverbMix>0?['space']:[]),...(synth.id==='wt'&&values.chorusMix>0?['chorus']:[])]:[];

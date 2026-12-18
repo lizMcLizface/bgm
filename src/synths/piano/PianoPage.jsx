@@ -3,9 +3,11 @@ import Desk from '../ui/Desk';
 import useDraggable from '../ui/useDraggable';
 import StageKeys from '../ui/StageKeys';
 import SetupPopover from '../ui/SetupPopover';
-import { AutoPlay, ChordChips } from '../ui/PhraseDock';
+import { AutoPlay, ChordChips, AutoPlayBox } from '../ui/PhraseDock';
+import KeybedDeck from '../ui/KeybedDeck';
+import { useDeck, deckContext } from '../ui/useDeck';
 import { createPhraseRunner, phraseForCode } from '../ui/phraseRunner';
-import { SETUP, SETUP_KEY, CURVES, computerKeyVelocity } from '../ui/setup';
+import { SETUP, SETUP_KEY, CURVES, computerKeyVelocity, migrateSetup } from '../ui/setup';
 import { Fader, Ribbon, TouchPad } from '../ui/controls';
 import { OledPicker, PickButtons, PresetKnob } from '../diy/DiyControls';
 import Scope from '../ui/Scope';
@@ -162,7 +164,7 @@ export default function PianoPage() {
     useSaved(RACK_KEY, outboard);
     useEffect(() => { engine.current?.setRack(rackValues); }, [rackValues]);
     // the setup is shared by every synth on this device (keybed, MIDI input, the computer keys' strength)
-    const [setup, setSetup] = useState(() => ({ ...SETUP, ...load(SETUP_KEY, {}) }));
+    const [setup, setSetup] = useState(() => ({ ...SETUP, ...migrateSetup(load(SETUP_KEY, {})) }));
     const setupRef = useRef(setup); setupRef.current = setup;
     useEffect(() => { save(SETUP_KEY, { ...load(SETUP_KEY, {}), ...setup }); }, [setup]);
     const [open, setOpen] = useState(() => ({ tuning: load(GADGETS.tuning, true), input: load(GADGETS.input, true) }));
@@ -173,7 +175,10 @@ export default function PianoPage() {
 
     // the key and chords the phrases play over, and the phrases themselves: the same strip as every synth's keybed
     const [audition, setAudition] = useState(() => ({ follow: true, ...DEFAULT_HARMONY, ...load('synths:audition', {}) }));
-    const context = useMemo(() => (audition.follow ? recalledContext() : buildContext(audition)), [audition]);
+    // the controller deck: every key goes through it (useDeck.js)
+    const decked = useDeck({ shown: !!setup.keysDeck, a: { down: (key, note, v) => player.current?.down(key, note, v), up: (key) => player.current?.up(key) }, velocity: (v) => mapVelocity(v, CURVES[setupRef.current.velocity] ?? CURVES.normal), audioContext: () => player.current?.context });
+    const deckKey = decked.deck?.own ? `${decked.deck.tonic}|${decked.deck.steps?.join()}|${decked.deck.scaleName}` : '';
+    const context = useMemo(() => deckContext(decked.deck, audition.follow ? recalledContext() : buildContext(audition, { limit: Infinity }), audition.progression), [audition, deckKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const contextRef = useRef(context); contextRef.current = context;
     const changeAudition = (next) => { setAudition(next); save('synths:audition', next); };
     const [chordPick, setChordPick] = useState(0);
@@ -234,7 +239,7 @@ export default function PianoPage() {
             p.route(rack.input); rack.connect(monitor.node); monitor.node.connect(ctx.destination);
             engine.current = { context: ctx, requestScope: monitor.requestScope, setRack: (v) => rack.patch(v), clearRack: () => rack.clear(), dispose() { rack.dispose(); monitor.dispose(); } };
             const m = new LabMidi({
-                on: (key, note, v) => p.down(key, note, mapVelocity(v, CURVES[setupRef.current.velocity] ?? CURVES.normal)), off: (key) => p.up(key), sustain: (on) => p.sustain(on), control() {}, panic: () => p.panic(),
+                on: (key, note, v) => decked.play(key, note, mapVelocity(v, CURVES[setupRef.current.velocity] ?? CURVES.normal)), off: (key) => decked.stop(key), sustain: (on) => p.sustain(on), control() {}, panic: () => p.panic(),
                 onStatus: (inputs) => setMidi({ inputs, status: inputs.length ? `${inputs.length} MIDI input${inputs.length > 1 ? 's' : ''} connected.` : 'MIDI ready · plug in your piano.' }),
             });
             m.selected = setupRef.current.midiDevice; m.channel = setupRef.current.midiChannel;
@@ -254,8 +259,8 @@ export default function PianoPage() {
 
     useEffect(() => {
         const keyboard = bindLabKeyboard(window, {
-            on: (key, note) => { if (player.current) player.current.down(key, note, computerKeyVelocity(setupRef.current)); },
-            off: (key) => player.current?.up(key), panic: () => player.current?.panic(),
+            on: (key, note) => { if (player.current) decked.play(key, note, computerKeyVelocity(setupRef.current)); },
+            off: (key) => decked.stop(key), panic: () => player.current?.panic(),
             octave: () => Math.floor(setupRef.current.keysLow / 12) - 1, shift: (d) => setSetup((s) => ({ ...s, keysLow: Math.min(84, Math.max(24, s.keysLow + 12 * d)) })),
         });
         const space = (on) => (e) => { if (e.code === 'Space' && !e.target?.closest?.('input,select,textarea,button')) { e.preventDefault(); player.current?.sustain(on); } };
@@ -346,9 +351,10 @@ export default function PianoPage() {
             <footer className="perform">
                 <StageKeys drag={keysDrag} size={setup.keysSize} controls={setup.keysControls} low={setup.keysLow} onLow={(v) => updateSetup('keysLow', v)} onLayout={updateSetup}
                     // the wheel, ribbon and pad are here for the same keybed on every page; a piano has nothing for them to do
-                    onMod={() => {}} left={<Ribbon vertical range={setup.ribbonRange} onBend={() => {}} />} right={<TouchPad onTouch={() => {}} />} notes={held} context={context} chord={chordPick}
-                    onDown={(key, note, v) => player.current?.down(key, note, mapVelocity(v ?? .75, CURVES[setup.velocity] ?? CURVES.normal))} onUp={(key) => player.current?.up(key)}
-                    head={<>
+                    onMod={() => {}} left={<Ribbon vertical range={setup.ribbonRange} onBend={() => {}} />} right={<TouchPad onTouch={() => {}} />} {...decked.lit(held)} context={context} chord={chordPick} keyFor={decked.keyFor} deckShown={!!setup.keysDeck}
+                    deck={<KeybedDeck autoplay={<AutoPlayBox inDeck playing={phrasePlaying} onPlay={playPhrase} onStop={stopAll} context={context} audition={audition} onAudition={changeAudition} deckScale={decked.deck?.own ? decked.deck : null} chordPick={chordPick} onChordPick={(i) => setChordPick((p) => (p === i ? 0 : i))} />} context={context} {...decked.deckProps} />}
+                    onDown={(key, note, v) => decked.play(key, note, mapVelocity(v ?? .75, CURVES[setup.velocity] ?? CURVES.normal))} onUp={(key) => decked.stop(key)}
+                    head={setup.keysDeck ? linesMenu : <>
                         <AutoPlay playing={phrasePlaying} onPlay={playPhrase} onStop={stopAll} />
                         {linesMenu}
                         <ChordChips context={context} chordPick={chordPick} onChordPick={(i) => setChordPick((p) => (p === i ? 0 : i))} audition={audition} onAudition={changeAudition} />

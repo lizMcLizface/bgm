@@ -31,7 +31,7 @@ function Mixer({parallel,onChange,host,tempo}){
  return <ChannelMixer channels={MIX_CHANNELS} colours={MIX_COLOURS} host={host} auxiliary={false} channelRacks={false} initialState={parallel.mixer} tempo={tempo} onStateChange={changed}
   caseProps={{ref:floating.ref,style:floating.style,onPointerDownCapture:floating.raise,className:'effects-parallel-mixer'}} gripProps={floating.handle}/>;
 }
-export default function ParallelBench({parallel,onChange,objects,engine,audio,stats,tempo,showRack,showMixer,epoch}){
+export default function ParallelBench({sourceName='DI-Poly',parallel,onChange,objects,engine,audio,stats,tempo,showRack,showMixer,epoch}){
  const id=parallel.selected,bus=parallel.buses[id];
  const values=changes=>onChange(p=>({...p,buses:{...p.buses,[id]:patchBus(p.buses[id],changes)}}));
  const replace=next=>onChange(p=>({...p,buses:{...p.buses,[id]:next}}));
@@ -41,7 +41,7 @@ export default function ParallelBench({parallel,onChange,objects,engine,audio,st
  const host=useMemo(()=>({applyDesk:s=>engine.current?.applyDesk?.(s),openMeters:()=>engine.current?.openMeters?.()??{read:()=>({}),dispose:()=>{}}}),[engine,audio]);
  return <>
   {showRack&&<BenchSurface id="rack" title="Effects rack · parallel buses" className="effects-rack-box">
-   <div className="parallel-routing" aria-label="Parallel signal routing"><span>DI-Poly splits to</span><b>Dry → Mixer 1</b><b>Drive → {route(parallel.buses.drive.order)} → Mixer 2</b><b>Wet → {route(parallel.buses.wet.order)} → Mixer 3</b><span>Mixer sum → {route(parallel.buses.master.order)} → Master limiter → Output → Scope / Spectrum</span></div>
+   <div className="parallel-routing" aria-label="Parallel signal routing"><span>{sourceName} splits to</span><b>Dry → Mixer 1</b><b>Drive → {route(parallel.buses.drive.order)} → Mixer 2</b><b>Wet → {route(parallel.buses.wet.order)} → Mixer 3</b><span>Mixer sum → {route(parallel.buses.master.order)} → Master limiter → Output → Scope / Spectrum</span></div>
    <div className="parallel-bus-select" role="radiogroup" aria-label="Edit effect bus">{BUS_IDS.map(key=><button type="button" key={key} role="radio" aria-checked={id===key} onClick={()=>onChange(p=>({...p,selected:key}))}>{BUS_NAMES[key]}</button>)}</div>
    <RackPanel key={id} initialSelection={bus.order[0]??'input'} values={bus.rack} onChange={values} instanceModel={model} independentSpace externalEditors onOpenEffect={open} connected tempo={tempo} peak={stats.busMeters?.[id]?.peak??0} reduction={stats.busMeters?.[id]?.reduction??0}
     onReset={()=>replace({...bus,order:[],rack:cleanRack(),drives:Object.fromEntries(Object.entries(DRIVE_PEDALS).map(([kind,s])=>[kind,{enabled:false,params:s.params.defaultValues()}]))})}
