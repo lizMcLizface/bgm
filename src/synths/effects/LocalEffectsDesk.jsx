@@ -81,6 +81,8 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
   for(const face of EFFECT_FACES){objects.update(effectBinding(face.id),{visible:!state.parallel&&(activeFaces.includes(face.id)||state.panels.catalog)&&state.panels.effects[face.id]===true});for(const bus of BUS_IDS)objects.update(busBinding(bus,face.id),{visible:!!state.parallel?.views[viewKey(bus,face.id)]});}
  },[objects,setup.keys,state.panels,state.parallel?.views,!!state.parallel,activeFaces.join('|')]);// eslint-disable-line react-hooks/exhaustive-deps
  const editVoice=useCallback(values=>setState(s=>({...s,patch:{...s.patch,name:s.patch.name.replace(/ \*$/,'')+' *',values:drySourceValues(values,s.synth)}})),[]);
+ // the deck's Plugin knobs and Volume faders: one setting of the source synth at a time
+ const editOne=useCallback((key,value)=>setState(s=>({...s,patch:{...s.patch,name:s.patch.name.replace(/ \*$/,'')+' *',values:drySourceValues({...s.patch.values,[key]:value},s.synth)}})),[]);
  // a sound from the panel's own browser is the current synth's; a quick bench sound is DI-Poly's, so it brings DI-Poly back
  const choose=useCallback((next,synth)=>{if(next?.values)setState(s=>{const to=synth??s.synth,patch={name:next.name,values:drySourceValues(next.values,to),...(next.category?{category:next.category}:{})};
   return to===s.synth?{...s,patch}:{...s,synth:to,sources:{...s.sources,[s.synth]:s.patch},patch};});},[]);
@@ -218,7 +220,7 @@ function EffectsDesk({initial,objects,onRemote,fresh}){
     </div>
    </Surface>}
    {setup.keys!=='hide'&&<DeskKeyboard size={setup.keysSize} controls={setup.keysControls} onLayout={onSetup} low={setup.keysLow} onLow={value=>onSetup('keysLow',value)} {...decked.lit(live.notes)} context={context} chord={chord} keyFor={decked.keyFor} deckShown={!!setup.keysDeck}
-    deck={<KeybedDeck autoplay={<AutoPlayBox inDeck playing={live.playing} onPlay={live.playPhrase} onStop={live.stopPhrase} context={context} audition={state.audition} onAudition={setAudition} deckScale={decked.deck?.own?decked.deck:null} chordPick={chord} onChordPick={i=>setChord(c=>c===i?0:i)}/>} context={context} {...decked.deckProps}/>}
+    deck={<KeybedDeck autoplay={<AutoPlayBox inDeck playing={live.playing} onPlay={live.playPhrase} onStop={live.stopPhrase} context={context} audition={state.audition} onAudition={setAudition} deckScale={decked.deck?.own?decked.deck:null} chordPick={chord} onChordPick={i=>setChord(c=>c===i?0:i)}/>} context={context} sound={{id:state.synth,specs:sourceSynth(state.synth).params.BY_KEY,values:patch.values,change:editOne}} {...decked.deckProps}/>}
     onDown={(key,note,value)=>decked.play(key,note,velocity(value??.75))} onUp={decked.stop} onMod={value=>{live.performer.source('wheelMod',value);decked.mod(value);}}
     left={<Ribbon vertical range={setup.ribbonRange} onBend={value=>live.performer.source('ribbon',value)}/>}
     right={<TouchPad onTouch={(pressure,mod)=>{live.performer.source('pad',pressure);live.performer.source('padMod',mod);}}/>}

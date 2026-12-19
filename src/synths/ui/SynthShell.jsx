@@ -407,7 +407,7 @@ function StandaloneShell({synth,className='',headerExtras=null,desk=null,nav=nul
 
   <footer className="perform">
    {showKeys&&<StageKeys drag={keysDrag} size={setup.keysSize} controls={setup.keysControls} deck={<KeybedDeck autoplay={autoplay(true)} context={context} {...decked.deckProps}
-     sound={{specs:BY_KEY,values:patch.values,change,tempoKey:['tempo','bpm'].find(k=>typeof patch.values[k]==='number')}} partSounds={partSounds.map(p=>p.name)}/>} keyFor={keyFor} deckShown={!!setup.keysDeck} onLayout={updateSetup} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} {...decked.lit([...notes,...notesB])} context={context} chord={chordPick}
+     sound={{id:synth.id,specs:BY_KEY,values:patch.values,change,tempoKey:['tempo','bpm'].find(k=>typeof patch.values[k]==='number')}} partSounds={partSounds.map(p=>p.name)}/>} keyFor={keyFor} deckShown={!!setup.keysDeck} onLayout={updateSetup} low={setup.keysLow} onLow={v=>updateSetup('keysLow',v)} {...decked.lit([...notes,...notesB])} context={context} chord={chordPick}
     onDown={(key,note,v)=>play(key,note,velocity(v??.75))} onUp={key=>stop(key)} onMod={v=>{performer.source('wheelMod',v);decked.mod(v);}}
     head={setup.keysDeck?null:autoplay(false)}
     left={<Ribbon vertical range={setup.ribbonRange} onBend={b=>performer.source('ribbon',b)}/>}

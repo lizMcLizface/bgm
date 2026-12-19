@@ -4,6 +4,7 @@ import {setSteps,scaleFor,NAMES,SCALES,KEY_MODES,scalePcs,setForPcs,shiftPads,dr
 import {DeckArp,ARP_TYPES,ARP_RATES,ARP_DEFAULTS,rhythmSteps} from './keybedArp';
 import {DeckLooper} from './keybedLooper';
 import {load,save} from '../storage';
+import {startLearn} from './learn';
 import '../drums/drums.css';
 
 // The keybed's controller deck: the top panel of an MK4 61/88-key controller (brand-free), after its user guide, in one band along
@@ -39,7 +40,7 @@ const settingsList=partSounds=>[{key:'partSound',name:'Part B Sound',options:par
  {key:'fixedVel',name:'Fixed Velocity',min:1,max:127,def:120},{key:'arpVelocity',name:'Arp Velocity',options:['Off','On'],def:1},
  {key:'arpSource',name:'Arp Note Source',options:['Part A','Part B'],def:0},{key:'led',name:'LED Brightness',min:1,max:10,def:8},
  {key:'screen',name:'Screen Brightness',min:1,max:10,def:8},{key:'timeout',name:'Display Timeout',min:1,max:10,def:5}];
-const SETTINGS_KEY='synths:keybed:settings',USER_KEY='synths:keybed:userChords',STATE_KEY='synths:keybed:state',HOLD=400,MAX_NOTES=6;
+const SETTINGS_KEY='synths:keybed:settings',USER_KEY='synths:keybed:userChords',STATE_KEY='synths:keybed:state',LEARN_KEY='synths:keybed:learned',HOLD=400,MAX_NOTES=6;
 const KEPT=['chordMap','arp','latch'];
 const clampTempo=v=>Math.max(40,Math.min(240,Math.round(v)));
 // pad colours, after the guide: drum and stored chords blue, playing white, deleting red, encoder modes pink, the arp's functions
@@ -60,6 +61,32 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
  const [padMode,setPadMode]=useState(kept.padMode??'drum'),[encoderMode,setEncoderMode]=useState(kept.encoderMode??'plugin'),[customPage,setCustomPage]=useState(0),[encPage,setEncPage]=useState(kept.encPage??'custom');
  const [faderMode,setFaderMode]=useState(kept.faderMode??'volume'),[part,setPart]=useState(kept.part??'a'),[split,setSplit]=useState(kept.split??48);
  const [cc,setCc]=useState({}),[said,setSaid]=useState(null);
+ // Learned Plugin knobs and Volume faders, per synth ({[sound.id]:{k:{slot:key},f:{slot:key}}}): Shift, then tap a knob or fader, then tap a
+ // control on the synth's panel; tapping the same knob or fader again while learning puts its usual control back
+ const [learned,setLearned]=useState(()=>load(LEARN_KEY,{})??{}),[learning,setLearning]=useState(null),deckRef=useRef(null);
+ const mine=learned[sound?.id]??{},learnedSpec=(kind,i)=>{const key=mine[kind]?.[i],s=key&&sound?.specs?.[key];return s?{...s,label:s.label||key}:null;};
+ const assign=(kind,i,key)=>{setLearned(all=>{const m={...all[sound.id]},slots={...m[kind]};if(key)slots[i]=key;else delete slots[i];const next={...all,[sound.id]:{...m,[kind]:slots}};save(LEARN_KEY,next);return next;});};
+ const learnLatest=useRef(null);learnLatest.current={sound,assign};
+ useEffect(()=>{
+  if(!learning)return;
+  return startLearn({
+   accept:k=>!!learnLatest.current.sound?.specs?.[k],
+   onPick:k=>{const {sound:snd,assign:put}=learnLatest.current;put(learning.kind,learning.i,k);const sp=snd.specs[k];setSaid(`${learning.kind==='k'?'Knob':'Fader'} ${learning.i+1} · ${sp.label||k}`);},
+   onEnd:()=>setLearning(null),
+   ignore:deckRef.current,
+  });
+ },[learning]);// eslint-disable-line react-hooks/exhaustive-deps
+ const canLearn=kind=>!!sound?.id&&!!sound?.specs&&(kind==='k'?encPage==='custom'&&encoderMode==='plugin'&&!settingsOpen:faderMode==='volume');
+ // with Shift on (or while learning), a press on a knob or fader starts or ends learning instead of moving it
+ const learnPress=(kind,i)=>e=>{
+  if(!canLearn(kind))return;
+  const same=learning&&learning.kind===kind&&learning.i===i;
+  if(!lit.shift&&!learning)return;
+  e.preventDefault();e.stopPropagation();
+  const what=kind==='k'?'Knob '+(i+1):'Fader '+(i+1);
+  if(same){assign(kind,i,null);setLearning(null);setSaid(what+' · back to its usual control');return;}
+  setLit(x=>({...x,shift:false}));setLearning({kind,i});setSaid(`Learn ${what} · tap a control on the synth (Esc cancels; this ${kind==='k'?'knob':'fader'} again resets it)`);
+ };
  // the deck always has a key and scale: root (C..B), one of the thirty scales, and what the keys do with it (mode: Any key, the
  // default, plays every key and only shows the scale; Snap, Filter, Easy and Degree hold the keys to it). `last` is the mode the
  // Scale button goes back to. The first time, the key and scale are the page's; an older saved scale (root 0 = the page's, then
@@ -189,7 +216,7 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
  const settingSpec=s=>s.options?choice('setting',s.name.replace(/ \(.*\)/,''),s.options,s.def):num('setting',s.name.split(' ')[0],s.min,s.max,s.def);
  const encoders=Array.from({length:8},(_,i)=>{
   if(settingsOpen&&i===0)return settingSpec(SETTINGS[settingIdx]);
-  if(encPage==='custom'&&encoderMode==='plugin')return plugin[i]??ccSpec('plugin'+i,'—');
+  if(encPage==='custom'&&encoderMode==='plugin')return learnedSpec('k',i)??plugin[i]??ccSpec('plugin'+i,'—');
   if(encPage==='scale'&&i<3)return [choice('root','Root',NAMES),choice('scale','Scale',SCALES.map(s=>s.name)),choice('mode','Mode',KEY_MODES.map(m=>m.name))][i];
   if(encPage==='chordMap'&&i<MAP_SPECS.length)return MAP_SPECS[i];
   if(encPage==='arp')return ARP_SPECS[i];
@@ -337,7 +364,7 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
 
  // ---- the faders: Volume (the synth's levels, its volume on the master) or a custom bank; Shift + buttons pick modes and parts ----
  const levels=faderMode==='volume'?levelControls(sound?.specs):{faders:[],master:null};
- const faders=[...Array.from({length:8},(_,i)=>levels.faders[i]??ccSpec(faderMode==='volume'?'fader'+(i+1):`${faderMode}f${i}`,faderMode==='volume'?'—':String(i+1))),levels.master??ccSpec(faderMode==='volume'?'master':faderMode+'m','Master')];
+ const faders=[...Array.from({length:8},(_,i)=>(faderMode==='volume'?learnedSpec('f',i):null)??levels.faders[i]??ccSpec(faderMode==='volume'?'fader'+(i+1):`${faderMode}f${i}`,faderMode==='volume'?'—':String(i+1))),levels.master??ccSpec(faderMode==='volume'?'master':faderMode+'m','Master')];
  const synthFader=k=>!!sound?.specs?.[k]&&faderMode==='volume';
  const faderValue=s=>synthFader(s.key)?sound.values?.[s.key]??s.default:cc[s.key]??0;
  const slide=(k,v)=>{if(synthFader(k)){sound.change(k,v);return;}setCc(x=>({...x,[k]:v}));setSaid(`Fader ${k} · ${v}`);};
@@ -376,7 +403,7 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
  };
  const lightOn=(p,i)=>pads.has(i)||p.on||rec?.target===i||(p.step!==undefined&&(arpSteps[i].on||arpStep===i))||(p.fn!==undefined&&arpSteps[p.fn][FUNCTIONS[arpFn][0]])
   ||(deleting&&!p.empty&&padMode==='userChord'&&!lit.chordMap)||(p.chord!==undefined);
- return <div className="kdeck" role="group" aria-label="Controller deck">
+ return <div className="kdeck" role="group" aria-label="Controller deck" ref={deckRef}>
   {autoplay}
   <div className="kdeck-display">
    <div className="oled-window kdeck-screen" role="status" style={{filter:`brightness(${settings.screen/8})`}}>
@@ -408,7 +435,7 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
   <div className="kdeck-centre">
    <div className="kdeck-encrow">
     <div className="kdeck-knobs" role="group" aria-label={'Encoders: '+encName}>
-     {encoders.map(s=><Dial key={s.key} spec={s} value={encValue(s)} onChange={turn} tone={encPage!=='custom'&&!s.key.startsWith('custom')?'amber':'cream'}/>)}
+     {encoders.map((s,i)=><div key={i} className={'kdeck-learn'+(learning?.kind==='k'&&learning.i===i?' on':'')} onPointerDownCapture={learnPress('k',i)}><Dial spec={s} value={encValue(s)} onChange={turn} tone={encPage!=='custom'&&!s.key.startsWith('custom')?'amber':'cream'}/></div>)}
     </div>
     <div className="s8-keys kdeck-side" role="group" aria-label="Encoder bank">
      <Key label="▲" sub="Page" disabled={encPage==='custom'?customPage===0:true} onClick={()=>setCustomPage(0)} title="Encoders page 1 (custom modes)"/>
@@ -444,8 +471,8 @@ export default function KeybedDeck({autoplay=null,context,onKeys,onPad,onNote,he
      <b>{name==='Undo'&&lit.shift?'↷':icon}</b><small>{label}</small></button>;})}
   </div>
   <div className="kdeck-faders" role="group" aria-label={'Faders: '+FADER_MODES.find(m=>m.id===faderMode).name}>
-   {faders.map((s,i)=><div key={i} className="kdeck-strip">
-    <Fader spec={s} value={faderValue(s)} onChange={slide} tone={s.key==='master'||synthFader(s.key)?'amber':'cream'}/>
+   {faders.map((s,i)=><div key={i} className={'kdeck-strip'+(learning?.kind==='f'&&learning.i===i?' learn-on':'')}>
+    <div className="kdeck-learn" onPointerDownCapture={i<8?learnPress('f',i):undefined}><Fader spec={s} value={faderValue(s)} onChange={slide} tone={s.key==='master'||synthFader(s.key)?'amber':'cream'}/></div>
     <div className="s8-keys"><Key {...faderButton(i)}/></div>
    </div>)}
   </div>

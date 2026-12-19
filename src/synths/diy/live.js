@@ -40,7 +40,7 @@ function startClassicSource({model,params,rack,instances,parallel,graph,latency,
 }
 
 export function startDiySynth({kind,model=null,params=[],rack,instances=null,parallel=null,graph=null,latency='interactive',onStats=()=>{},onError=()=>{}}){
- if(model)return startClassicSource({model,params,rack,instances,parallel,graph,latency,onStats,onError});
+ if(model!=null)return startClassicSource({model,params,rack,instances,parallel,graph,latency,onStats,onError});
  const context=new (window.AudioContext||window.webkitAudioContext)({latencyHint:latency});
  const resumed=context.resume();
  const schema=kind==='fm'?FM:POLY,values=schema.params.defaultValues();

@@ -1474,3 +1474,6 @@ html.learning .unlearnable{opacity:.35;}
 /* a hosted synth's own header buttons (the Oracle 8's Sequencer) at the end of its sound bar */
 .bound-extras{display:inline-flex;gap:6px;margin-left:auto;align-items:center;}
 .bound-extras button{min-height:30px;padding:2px 10px;font-size:13px;}
+/* deck learn: Shift, then a knob or fader, then a control on the synth */
+.kdeck-learn{display:contents;}
+.kdeck-learn.on>.dial,.kdeck-strip.learn-on .fader{outline:2px solid #e0a526;outline-offset:2px;border-radius:8px;}
