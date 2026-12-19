@@ -39,12 +39,12 @@ import {RoutingContext,NodeRoute,DeskAddMenu} from './RouteMenus';
 const serialIds=kind=>['main.'+kind,...(kind==='delay'||kind==='reverb'?['main.space']:[])];
 import {syncGraph,addNode,nodeLabel} from './patchGraph';
 import {BUS_IDS,parallelPreset,busBinding,busPositionKey,viewKey} from './parallelModel';
-import {placeWetDryRig,keysBelowSource} from './wetDryLayout';
+import {placeWetDryRig,keysBelowSource,RIG_VERSION,RIG_VERSION_KEY} from './wetDryLayout';
 import {BENCH_SOUNDS,benchSoundsFor} from './benchSounds';
 
 export default function LocalEffectsDesk(props){
  const [{initial,fresh}]=useState(()=>{const saved=load(DESK_STATE_KEY,null);return {initial:saved?cleanEffectsState(saved):defaultEffectsState(),fresh:!saved};});
- const [objects]=useState(()=>{const store=createEffectsObjects(initial);if(fresh)placeWetDryRig(store);return store;});
+ const [objects]=useState(()=>{const store=createEffectsObjects(initial),stale=Number(localStorage.getItem(RIG_VERSION_KEY))<RIG_VERSION;if(fresh||stale){placeWetDryRig(store);try{localStorage.setItem(RIG_VERSION_KEY,String(RIG_VERSION));}catch{}}return store;});
  return <DeskObjectsProvider store={objects}><EffectsDesk initial={initial} objects={objects} fresh={fresh} {...props}/></DeskObjectsProvider>;
 }
 function DeskKeyboard(props){
