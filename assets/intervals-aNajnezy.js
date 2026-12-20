@@ -1,0 +1,1 @@
+const t=["#ff4d4d","#ff8a3d","#ffb347","#ffd34f","#d2f25f","#8fdc5b","#4dd6b8","#45b6ff","#5a88ff","#7a6cff","#a46cff","#d26bff"],a=["R","m2","M2","m3","M3","P4","d5","P5","m6","M6","m7","M7"];function d(f){return t[(f%12+12)%12]}function n(f){return a[(f%12+12)%12]}export{n as a,d as g};
