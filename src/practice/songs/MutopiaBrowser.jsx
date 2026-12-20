@@ -9,6 +9,10 @@ import { songFromMidi } from './midiFile';
 import { LEVEL_WORDS } from './difficulty';
 
 const PAGE = 40;
+// The public site has the MIDI files but not the PDFs: those link to mutopiaproject.org itself.
+const PDF_HOME = import.meta.env.MODE === 'public' ? 'https://www.mutopiaproject.org/ftp/' : '/mutopia/ftp/';
+/** Where to open a piece's PDF (a path from the catalogue, or a song's stored link). */
+export const pdfHref = (p) => PDF_HOME + p.replace(/^(https:\/\/www\.mutopiaproject\.org)?\/(mutopia\/)?ftp\//, '');
 const short = (license) => license.replace('Creative Commons Attribution-ShareAlike', 'CC BY-SA').replace('Creative Commons Attribution', 'CC BY');
 const minutes = (s) => (s == null ? '' : s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
 
@@ -93,7 +97,7 @@ export default function MutopiaBrowser({ onAdd, have, onClose }) {
                         <li key={p.id}>
                             <span className="pr-level" title={`Estimated: ${LEVEL_WORDS[p.level]}; the right hand alone ${p.rightLevel}`}>{p.level}</span>
                             <span className="pr-mutopia-title"><strong>{p.title}</strong>{p.opus && <i> {p.opus}</i>}<br /><span className="pr-muted">{p.composer}{p.arranger ? ` · ${p.arranger}` : ''} · {p.style} · {p.bars} bars · {minutes(p.seconds)} · {short(p.license)}</span></span>
-                            {p.pdf && <a className="small" href={`/mutopia/ftp/${p.pdf}`} target="_blank" rel="noreferrer">PDF</a>}
+                            {p.pdf && <a className="small" href={pdfHref(p.pdf)} target="_blank" rel="noreferrer">PDF</a>}
                             <button className="small" disabled={busy != null || have.has(`mutopia:${p.id}`)} onClick={() => practise(p)}>{have.has(`mutopia:${p.id}`) ? 'Added' : busy === p.id ? 'Fetching…' : 'Practise'}</button>
                         </li>
                     ))}

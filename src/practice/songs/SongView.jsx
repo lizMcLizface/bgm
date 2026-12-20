@@ -9,7 +9,7 @@ import { LIBRARY } from './library';
 import { songSteps, barStarts, handNotes, secondsPerQuarter } from './model';
 import { songFromMidi } from './midiFile';
 import { songFromFile } from './musicXml';
-import MutopiaBrowser from './MutopiaBrowser.jsx';
+import MutopiaBrowser, { pdfHref } from './MutopiaBrowser.jsx';
 import WhatNext from './WhatNext.jsx';
 import { estimateDifficulty, LEVEL_WORDS } from './difficulty';
 import { startRun, runStep, summarizeRun, accompaniment } from './songPlay';
@@ -169,7 +169,7 @@ export default function SongView({ stream, onCue, onRoll, playNote, ensureAudio,
                 <label className="pr-file">Or open a file (MIDI, MusicXML)
                     <input type="file" accept=".mid,.midi,.musicxml,.mxl,.xml,audio/midi,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" onChange={(e) => { importFile(e.target.files[0]); e.target.value = ''; }} />
                 </label>
-                {song.pdf && <a className="small" href={song.pdf.replace('https://www.mutopiaproject.org/ftp/', '/mutopia/ftp/')} target="_blank" rel="noreferrer">Printed score (PDF)</a>}
+                {song.pdf && <a className="small" href={pdfHref(song.pdf)} target="_blank" rel="noreferrer">Printed score (PDF)</a>}
                 {imported.some((x) => x.id === song.id) && <button className="small" onClick={forget}>Remove this one</button>}
             </div>
             {panel === 'find' && <MutopiaBrowser onAdd={addSong} have={new Set(imported.map((x) => x.id))} onClose={() => setPanel(null)} />}

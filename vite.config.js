@@ -80,7 +80,8 @@ function localBanks(isPublic) {
 
 // /practice's copy of the Mutopia Project files it uses (tools/mutopiaMirror.mjs): the dev and preview servers
 // serve /mutopia/ftp/ from practice/mutopia/ftp/, and only a file missing there goes on to the site through
-// MUTOPIA_PROXY below. A local `vite build` copies the folder into dist/; the public build leaves it out.
+// MUTOPIA_PROXY below. A local `vite build` copies the folder into dist/; the public build copies only the MIDI
+// files (2.7 MB, in git) and links each PDF on mutopiaproject.org instead (the PDFs stay on this machine).
 const MUTOPIA_DIR = 'practice/mutopia';
 function localMutopia(isPublic) {
     const types = { mid: 'audio/midi', pdf: 'application/pdf' };
@@ -97,8 +98,9 @@ function localMutopia(isPublic) {
         configureServer(server) { server.middlewares.use(serve); },
         configurePreviewServer(server) { server.middlewares.use(serve); },
         writeBundle(options) {
-            if (isPublic || !fs.existsSync(MUTOPIA_DIR)) return;
-            fs.cpSync(MUTOPIA_DIR, path.join(options.dir, 'mutopia'), { recursive: true });
+            if (!fs.existsSync(MUTOPIA_DIR)) return;
+            fs.cpSync(MUTOPIA_DIR, path.join(options.dir, 'mutopia'), { recursive: true,
+                filter: (src) => !isPublic || fs.statSync(src).isDirectory() || src.endsWith('.mid') });
         },
     };
 }
@@ -121,9 +123,9 @@ export default defineConfig(({ mode }) => {
             // the preset tool (src/presetter) is for this machine: it needs the dev server's page hook, and the public build leaves it out
             ...(isPublic ? {} : { presetter: 'tools/presetter/index.html', chordSurvey: 'reports/survey_chords/index.html',
                 // /input, the guitar and bass detection bench (docs/SESSION_MODE_PLAN.md stage 0): local until it is linked
-                inputCheck: 'input/index.html',
-                // /practice, MIDI piano practice (docs/PIANO_PRACTICE_PLAN.md): local until it is linked
-                practice: 'practice/index.html' }) },
+                inputCheck: 'input/index.html' }),
+            // /practice, MIDI piano practice (docs/PIANO_PRACTICE_PLAN.md): live as an unlinked page
+            practice: 'practice/index.html' },
             // React and its renderer are shared by every page; without a name, rollup calls the chunk after
             // whichever small module happens to import it first (it was "FirefoxAndroidNotice").
             output: { manualChunks: (id) => (/node_modules[\/](react|react-dom|scheduler)[\/]/.test(id) ? 'react' : undefined) } },
