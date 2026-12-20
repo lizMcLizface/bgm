@@ -48,7 +48,7 @@
     "audit:phase4": "node tools/runPhase4Audit.mjs",
     "build:public": "npm run synth:check && npm run synths:check && vite build --mode public && node tools/checkPublicBuild.mjs",
     "predeploy": "npm test && npm run build:public",
-    "deploy": "node tools/checkPublicBuild.mjs && gh-pages -d dist-public --dotfiles",
+    "deploy": "node tools/checkPublicBuild.mjs && node tools/deployPages.mjs",
     "render": "vite-node tools/render.js --",
     "synths:build": "node tools/buildClassics.mjs",
     "synths:check": "node tools/buildClassics.mjs --check",
