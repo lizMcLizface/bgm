@@ -163,7 +163,13 @@ export class InputEngine {
             const frame = { t, hz: f.hz, clarity: f.clarity, rms: f.rms, db, midi: f.hz > 0 ? hzToMidi(f.hz) : null };
             s.frame = frame;
             s.trace.push(frame);
-            for (const e of this.notes.push(frame)) {
+            const events = this.notes.push(frame);
+            frame.gate = this.notes.gate;
+            frame.floor = this.notes.floorDb;
+            // the ringing note keeps its octave as its fundamental fades; a pluck or silence lets go of it
+            const ringing = this.notes.ringingMidi();
+            this.pitch.setRinging(ringing != null ? 440 * 2 ** ((ringing - 69) / 12) : 0);
+            for (const e of events) {
                 if (e.type === 'noteOn') s.note = { ...e };
                 if (e.type === 'noteOff' && s.note?.midi === e.midi) s.note = null;
                 if (e.type === 'onset' && this.expectedChord) this.pendingChord = { t: e.t, best: null };

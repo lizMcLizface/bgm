@@ -56,16 +56,28 @@ export const CHORDS = {
     min7: { name: 'minor 7', suffix: 'm7', tones: [0, 3, 7, 10] },
     maj7: { name: 'major 7', suffix: 'maj7', tones: [0, 4, 7, 11] },
     power: { name: 'power (5)', suffix: '5', tones: [0, 7] },
+    sus2: { name: 'sus2', suffix: 'sus2', tones: [0, 2, 7] },
+    sus4: { name: 'sus4', suffix: 'sus4', tones: [0, 5, 7] },
+    dim: { name: 'diminished', suffix: '°', tones: [0, 3, 6] },
+    m7b5: { name: 'half-diminished', suffix: 'm7♭5', tones: [0, 3, 6, 10] },
+    dim7: { name: 'diminished 7', suffix: '°7', tones: [0, 3, 6, 9] },
 };
 
-// Movable grips for six strings, frets relative to the root's fret on the root string (null: not played).
-// E shape: root on the 6th string; A shape: on the 5th; D shape: on the 4th.
+// Movable grips for six strings, frets relative to the root's fret on the root string (null: not played;
+// negative: below the root's fret). The five CAGED shapes, each named after the open chord it moves:
+// C shape: root on the 5th string, the hand reaching back; A: root on the 5th; G: root on the 6th, reaching
+// back; E: root on the 6th; D: root on the 4th. A shape without a grip for a chord type does not offer it.
 const GUITAR_GRIPS = {
-    E: { rootString: 0, maj: [0, 2, 2, 1, 0, 0], min: [0, 2, 2, 0, 0, 0], dom7: [0, 2, 0, 1, 0, 0], min7: [0, 2, 0, 0, 0, 0], maj7: [0, null, 1, 1, 0, null], power: [0, 2, 2, null, null, null] },
-    A: { rootString: 1, maj: [null, 0, 2, 2, 2, 0], min: [null, 0, 2, 2, 1, 0], dom7: [null, 0, 2, 0, 2, 0], min7: [null, 0, 2, 0, 1, 0], maj7: [null, 0, 2, 1, 2, 0], power: [null, 0, 2, 2, null, null] },
-    D: { rootString: 2, maj: [null, null, 0, 2, 3, 2], min: [null, null, 0, 2, 3, 1], dom7: [null, null, 0, 2, 1, 2], min7: [null, null, 0, 2, 1, 1], maj7: [null, null, 0, 2, 2, 2], power: [null, null, 0, 2, 3, null] },
+    C: { rootString: 1, maj: [null, 0, -1, -3, -2, -3], min: [null, 0, -2, -3, -2, null], dom7: [null, 0, -1, 0, -2, -3], min7: [null, 0, -2, 0, -2, null], maj7: [null, 0, -1, -3, -3, -3], sus2: [null, 0, -3, -3, -2, 0], sus4: [null, 0, 0, -3, -2, -2] },
+    A: { rootString: 1, maj: [null, 0, 2, 2, 2, 0], min: [null, 0, 2, 2, 1, 0], dom7: [null, 0, 2, 0, 2, 0], min7: [null, 0, 2, 0, 1, 0], maj7: [null, 0, 2, 1, 2, 0], power: [null, 0, 2, 2, null, null], sus2: [null, 0, 2, 2, 0, 0], sus4: [null, 0, 2, 2, 3, 0], dim: [null, 0, 1, 2, 1, null], m7b5: [null, 0, 1, 0, 1, null], dim7: [null, 0, 1, -1, 1, null] },
+    G: { rootString: 0, maj: [0, -1, -3, -3, -3, 0], min: [0, -2, -3, -3, 0, 0], dom7: [0, -1, -3, -3, -3, -2], min7: [0, -2, -3, -3, 0, -2], maj7: [0, -1, -3, -3, -3, -1] },
+    E: { rootString: 0, maj: [0, 2, 2, 1, 0, 0], min: [0, 2, 2, 0, 0, 0], dom7: [0, 2, 0, 1, 0, 0], min7: [0, 2, 0, 0, 0, 0], maj7: [0, null, 1, 1, 0, null], power: [0, 2, 2, null, null, null], sus4: [0, 2, 2, 2, 0, 0], m7b5: [0, null, 0, 0, -1, null] },
+    D: { rootString: 2, maj: [null, null, 0, 2, 3, 2], min: [null, null, 0, 2, 3, 1], dom7: [null, null, 0, 2, 1, 2], min7: [null, null, 0, 2, 1, 1], maj7: [null, null, 0, 2, 2, 2], power: [null, null, 0, 2, 3, null], sus2: [null, null, 0, 2, 3, 0], sus4: [null, null, 0, 2, 3, 3], dim: [null, null, 0, 1, 3, 1], m7b5: [null, null, 0, 1, 1, 1], dim7: [null, null, 0, 1, 0, 1] },
 };
 export const GRIP_SHAPES = Object.keys(GUITAR_GRIPS);
+
+/** The shapes with a grip for a chord type (guitar), or the bass's two root strings. */
+export const shapesFor = (quality, instrument = 'guitar') => (instrument === 'bass' ? ['E', 'A'] : GRIP_SHAPES.filter((s) => GUITAR_GRIPS[s][quality]));
 
 /**
  * A chord grip: `{ string, fret, midi, interval }` per played string, lowest first.
@@ -75,9 +87,11 @@ export const GRIP_SHAPES = Object.keys(GUITAR_GRIPS);
 export function chordGrip({ neck, root, quality, shape = 'E', octave = 0 }) {
     const chord = CHORDS[quality];
     if (neck.strings.length === 6 && GUITAR_GRIPS[shape]) {
-        const grip = GUITAR_GRIPS[shape], rel = grip[quality] ?? grip.maj;
+        const grip = GUITAR_GRIPS[shape], rel = grip[quality];
+        if (!rel) return [];
         let base = ((root - neck.strings[grip.rootString]) % 12 + 12) % 12;
-        const span = Math.max(...rel.filter((f) => f != null));
+        const played = rel.filter((f) => f != null), span = Math.max(...played), reach = Math.min(...played);
+        if (base + reach < 0) base += 12; // a shape reaching back from the root needs room below it
         if (octave && base + 12 + span <= neck.frets) base += 12;
         return rel.flatMap((f, string) => (f == null ? [] : [{ string, fret: base + f, midi: neck.strings[string] + base + f }]))
             .map((p) => ({ ...p, interval: ((p.midi - root) % 12 + 12) % 12 }));
@@ -90,7 +104,8 @@ export function chordGrip({ neck, root, quality, shape = 'E', octave = 0 }) {
     const placed = [];
     let string = rootString;
     for (const midi of tones) {
-        while (string < neck.strings.length && !(midi - neck.strings[string] >= Math.max(0, base - 1) && midi - neck.strings[string] <= base + 3)) string++;
+        // a fret below the root to three above; in open position (root open or on the 1st fret), frets 0 to 4
+        while (string < neck.strings.length && !(midi - neck.strings[string] >= Math.max(0, base - 1) && midi - neck.strings[string] <= Math.max(base + 3, 4))) string++;
         if (string >= neck.strings.length) break;
         placed.push({ string, fret: midi - neck.strings[string], midi, interval: ((midi - root) % 12 + 12) % 12 });
     }

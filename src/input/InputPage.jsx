@@ -6,8 +6,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { InputEngine, listInputs, NECK_RANGE } from './engine';
 import { DEFAULT_NOTE_OPTIONS } from './notes';
-import { NECKS, SCALES, NOTE_NAMES, CHORDS, GRIP_SHAPES, noteName, scalePosition, upAndDown, chordGrip, chordName } from './positions';
-import { startRun, currentTarget, judgeNote, judgeChord, CHORD_PASS } from './exercise';
+import { NECKS, SCALES, NOTE_NAMES, CHORDS, GRIP_SHAPES, noteName, upAndDown, chordGrip, chordName, shapesFor } from './positions';
+import { SCALE_PATTERNS, scaleRun, NAV_RULES, startNav, navOptions, navStep, PROGRESSIONS, PROGRESSION_PRACTICE, progressionChords, progressionOrder, numeralIn } from './drills';
+import { ChordGrid, ScaleGrid, ProgressionList } from './Grids';
+import { startRun, currentTarget, judgeNote, judgeChord, retractNote, describeStrum, CHORD_PASS } from './exercise';
 import Fretboard from './Fretboard';
 import Trace from './Trace';
 import './input.css';
@@ -17,6 +19,8 @@ const DEFAULTS = {
     deviceId: '', channel: 'left', instrument: 'guitar', mode: 'scale',
     tonic: 9, scale: 'minorPentatonic', position: 0, octave: 0, octaveFree: false,
     chordRoot: 7, quality: 'maj', shape: 'E', chordMode: 'strum', chordNext: 'same',
+    pattern: 'updown', navRule: 'either',
+    progression: 'pop', progPractice: 'sequence', progPick: 0, progFollow: 'nearest',
     notes: { gateDb: DEFAULT_NOTE_OPTIONS.gateDb, clarity: DEFAULT_NOTE_OPTIONS.clarity, onsetRiseDb: DEFAULT_NOTE_OPTIONS.onsetRiseDb, releaseDb: DEFAULT_NOTE_OPTIONS.releaseDb },
     pass: { ...CHORD_PASS },
 };
@@ -61,6 +65,9 @@ export default function InputPage() {
     const [error, setError] = useState('');
     const [run, setRun] = useState(null);
     const [flash, setFlash] = useState(null);
+    const [verdict, setVerdict] = useState(null); // the last strum's result in words: { ok, text, at }
+    const [nav, setNav] = useState(null); // the navigation mode's state (drills.js startNav)
+    const navRef = useRef(null);
     const [monitor, setMonitor] = useState(false);
     const runRef = useRef(null);
     const fileInput = useRef(null);
@@ -71,45 +78,87 @@ export default function InputPage() {
     const s = engine.state;
 
     // what is asked for
+    const keyLabel = `${NOTE_NAMES[prefs.tonic]} ${SCALES[prefs.scale].name}`;
+    const shapes = shapesFor(prefs.quality, prefs.instrument), shape = shapes.includes(prefs.shape) ? prefs.shape : shapes[0];
+    const progression = PROGRESSIONS.find((p) => p.id === prefs.progression) ?? PROGRESSIONS[0];
     const prompt = useMemo(() => {
+        const steps = SCALES[prefs.scale].steps;
         if (prefs.mode === 'scale') {
-            const steps = SCALES[prefs.scale].steps, notes = scalePosition({ neck, tonic: prefs.tonic, steps, position: prefs.position, octave: prefs.octave });
-            return { kind: 'notes', root: prefs.tonic, marks: notes, targets: upAndDown(notes), title: `${NOTE_NAMES[prefs.tonic]} ${SCALES[prefs.scale].name}, position ${prefs.position + 1}` };
+            const { marks, targets } = scaleRun({ neck, tonic: prefs.tonic, steps, position: prefs.position, octave: prefs.octave, pattern: prefs.pattern });
+            const pattern = SCALE_PATTERNS.find((p) => p.id === prefs.pattern) ?? SCALE_PATTERNS[2];
+            return { kind: 'notes', root: prefs.tonic, marks, targets, title: `${keyLabel}, ${pattern.id.startsWith('diag') ? `from position ${prefs.position + 1}` : `position ${prefs.position + 1}`} · ${pattern.label.toLowerCase()}` };
+        }
+        if (prefs.mode === 'navigate') {
+            return { kind: 'nav', root: prefs.tonic, marks: [], targets: [], steps, title: `${keyLabel}: up and down the neck · ${NAV_RULES.find((r) => r.id === prefs.navRule)?.label.toLowerCase()}` };
         }
         if (prefs.mode === 'chord') {
-            const grip = chordGrip({ neck, root: prefs.chordRoot, quality: prefs.quality, shape: prefs.shape, octave: prefs.octave });
+            const grip = chordGrip({ neck, root: prefs.chordRoot, quality: prefs.quality, shape, octave: prefs.octave });
             const name = chordName(prefs.chordRoot, prefs.quality), arpeggio = prefs.chordMode === 'arpeggio' || prefs.instrument === 'bass';
-            return { kind: arpeggio ? 'notes' : 'chord', root: prefs.chordRoot, marks: grip, grip, title: `${name} · ${prefs.instrument === 'bass' ? 'arpeggio' : `${prefs.shape} shape${arpeggio ? ', arpeggio' : ''}`}`,
-                targets: arpeggio ? upAndDown(grip) : [{ name, notes: grip.map((g) => g.midi) }] };
+            return { kind: arpeggio ? 'notes' : 'chord', root: prefs.chordRoot, marks: grip, grip, title: `${name} · ${prefs.instrument === 'bass' ? 'arpeggio' : `${shape} shape${arpeggio ? ', arpeggio' : ''}`}`,
+                targets: arpeggio ? upAndDown(grip) : [{ name, notes: grip.map((g) => g.midi), grip, root: prefs.chordRoot }] };
+        }
+        if (prefs.mode === 'progression') {
+            const chords = progressionChords({ neck, tonic: prefs.tonic, progression, shape: prefs.shape, follow: prefs.progFollow, instrument: prefs.instrument, octave: prefs.octave });
+            const order = progressionOrder(chords.length, prefs.progPractice, prefs.progPick);
+            const bass = prefs.instrument === 'bass';
+            // guitar strums each chord; bass plays each chord's root, where the grip has it
+            const targets = order.map((i) => (bass ? { ...chords[i].grip[0], index: i, name: chords[i].name } : { name: chords[i].name, notes: chords[i].notes, grip: chords[i].grip, root: chords[i].root, index: i }));
+            const what = prefs.progPractice === 'sequence' ? 'the whole sequence' : prefs.progPractice === 'change' ? `${chords[order[0]].name} to ${chords[order[1]].name}` : chords[order[0]].name;
+            return { kind: bass ? 'notes' : 'chord', progression: true, chords, root: prefs.tonic, marks: [], targets, title: `${progression.name} in ${NOTE_NAMES[prefs.tonic]} ${progression.key} · ${what}${bass ? ', roots' : ''}` };
         }
         return { kind: 'free', root: prefs.tonic, marks: [], targets: [], title: 'Free play' };
-    }, [prefs.mode, prefs.instrument, prefs.tonic, prefs.scale, prefs.position, prefs.octave, prefs.chordRoot, prefs.quality, prefs.shape, prefs.chordMode, neck]);
+    }, [prefs.mode, prefs.instrument, prefs.tonic, prefs.scale, prefs.position, prefs.octave, prefs.chordRoot, prefs.quality, shape, prefs.shape, prefs.chordMode, prefs.pattern, prefs.navRule,
+        progression, prefs.progPractice, prefs.progPick, prefs.progFollow, neck, keyLabel]);
 
     // engine settings follow the prefs
     useEffect(() => { engine.setInstrument(prefs.instrument); }, [engine, prefs.instrument]);
     useEffect(() => { engine.setChannel(prefs.channel); }, [engine, prefs.channel]);
     useEffect(() => { engine.setNoteOptions(prefs.notes); }, [engine, prefs.notes]);
-    useEffect(() => { engine.setExpectedChord(prompt.kind === 'chord' ? prompt.targets[0].notes : null); }, [engine, prompt]);
     useEffect(() => { const r = prompt.targets.length ? startRun(prompt.targets, { octaveFree: prefs.octaveFree }) : null; runRef.current = r; setRun(r); }, [prompt, prefs.octaveFree]);
+    // the chord check listens for the chord asked now (a progression moves it on with each hit)
+    // the run of this prompt (for one render after a change, `run` is still the last prompt's)
+    const live = run && run.targets === prompt.targets ? run : null;
+    const chordNow = prompt.kind === 'chord' && live ? currentTarget(live) : null;
+    useEffect(() => { engine.setExpectedChord(chordNow?.notes ?? null); }, [engine, chordNow?.notes?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+    const restartNav = () => { const n = prompt.kind === 'nav' ? startNav({ neck, tonic: prefs.tonic, steps: prompt.steps, rule: prefs.navRule }) : null; navRef.current = n; setNav(n); };
+    useEffect(restartNav, [prompt]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // judging
     const prefsRef = useRef(prefs);
     prefsRef.current = prefs;
     useEffect(() => engine.on((e) => {
+        if (prompt.kind === 'nav') {
+            if (e.type !== 'noteOn' || !navRef.current) return;
+            const step = navStep(navRef.current, e.midi, neck);
+            navRef.current = step.nav;
+            setNav(step.nav);
+            setFlash({ result: step.result === 'miss' ? 'miss' : 'hit', at: performance.now() });
+            return;
+        }
         const r = runRef.current;
         if (!r) return;
         let judged = null;
         if (e.type === 'noteOn' && prompt.kind === 'notes') judged = judgeNote(r, e);
-        if (e.type === 'chordCheck' && prompt.kind === 'chord') judged = judgeChord(r, e, e.t, prefsRef.current.pass);
+        if (e.type === 'noteOff' && (e.ghost || e.corrected)) { // a withdrawn note: no miss for it
+            const back = retractNote(r, e);
+            if (back !== r) { runRef.current = back; setRun(back); }
+            return;
+        }
+        if (e.type === 'chordCheck' && prompt.kind === 'chord') {
+            const asked = currentTarget(r);
+            judged = judgeChord(r, e, e.t, prefsRef.current.pass);
+            setVerdict({ ...describeStrum(e, { name: asked.name, grip: asked.grip, strings: neck.strings.length }, prefsRef.current.pass), at: performance.now() });
+        }
         if (!judged || judged.result === 'ignored') return;
         runRef.current = judged.run;
         setRun(judged.run);
         setFlash({ result: judged.result, at: performance.now() });
-        if (judged.result === 'hit' && prompt.kind === 'chord' && prefsRef.current.chordNext !== 'same') {
-            const root = Math.floor(Math.random() * 12), shape = prefsRef.current.chordNext === 'shape' ? GRIP_SHAPES[Math.floor(Math.random() * GRIP_SHAPES.length)] : prefsRef.current.shape;
-            setTimeout(() => update({ chordRoot: root, shape }), 350);
+        if (judged.result === 'hit' && prompt.kind === 'chord' && prefsRef.current.mode === 'chord' && prefsRef.current.chordNext !== 'same') {
+            const root = Math.floor(Math.random() * 12), offered = shapesFor(prefsRef.current.quality, prefsRef.current.instrument);
+            const next = prefsRef.current.chordNext === 'shape' ? offered[Math.floor(Math.random() * offered.length)] : prefsRef.current.shape;
+            setTimeout(() => update({ chordRoot: root, shape: next }), 350);
         }
-    }), [engine, prompt]);
+    }), [engine, prompt, neck]);
 
     useEffect(() => { listInputs().then(setDevices).catch(() => {}); return () => { engine.stop(); }; }, [engine]);
     useEffect(() => { const wake = () => engine.resume(); window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake); return () => { window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', wake); }; }, [engine]);
@@ -129,11 +178,33 @@ export default function InputPage() {
         try { await engine.startFile(file, { monitor }); } catch (e) { setError(`Could not play ${file.name}: ${e?.message ?? e}`); }
     };
 
-    const target = run ? currentTarget(run) : null;
+    const target = live ? currentTarget(live) : null;
     const noteTarget = target && target.midi != null ? target : null;
-    const recent = flash && performance.now() - flash.at < 450 ? flash.result : null;
-    const marks = prompt.marks;
-    const fretWindow = prompt.marks.length ? [Math.min(...prompt.marks.map((m) => m.fret)), Math.max(...prompt.marks.map((m) => m.fret))] : null;
+    const recent = flash && performance.now() - flash.at < 1200 ? flash.result : null;
+    const said = verdict && performance.now() - verdict.at < 4000 ? verdict : null;
+    // what the spectrum hears of each string of the grip: live while the input is over the gate, and the last strum's verdict
+    const sounding = s.frame && s.frame.db > (s.frame.gate ?? prefs.notes.gateDb);
+    const heard = prompt.kind === 'chord' && s.chord && chordNow ? chordNow.grip.map((g, i) => ({
+        live: sounding ? Math.min(1, (s.chord.presence[i] ?? 0) / Math.max(prefs.pass.presence * 2, 0.01)) : 0,
+        verdict: s.lastChordCheck ? ((s.lastChordCheck.presence[i] ?? 0) >= prefs.pass.presence ? 'yes' : 'no') : null,
+    })) : null;
+    // what the neck shows: the prompt's notes; a progression's current chord (and the next one faint); the
+    // navigation's place with the next note up and down
+    let marks = prompt.marks, upcoming = [], markRoot = prompt.root, navNext = null;
+    if (prompt.progression && live) {
+        const now = prompt.chords[target?.index ?? 0], nextTarget = live.targets[(live.index + 1) % live.targets.length], next = prompt.chords[nextTarget.index];
+        markRoot = now.root;
+        marks = prompt.kind === 'chord' ? now.grip : [{ ...target }];
+        if (next !== now) upcoming = next.grip.map((g) => ({ ...g, root: next.root }));
+    }
+    if (prompt.kind === 'nav' && nav) {
+        navNext = navOptions(nav, neck);
+        marks = [...nav.places.map((p) => ({ ...p, midi: nav.midi, current: true })),
+            ...(navNext.up?.places ?? []).map((p) => ({ ...p, midi: navNext.up.midi, label: '↑', kind: 'up' })),
+            ...(navNext.down?.places ?? []).map((p) => ({ ...p, midi: navNext.down.midi, label: '↓', kind: 'down' }))];
+    }
+    const shown = [...marks, ...upcoming];
+    const fretWindow = shown.length ? [Math.min(...shown.map((m) => m.fret)), Math.max(...shown.map((m) => m.fret))] : null;
     const range = NECK_RANGE[prefs.instrument];
     const note = s.note, settings = s.settings;
     const latencies = s.events.filter((e) => e.type === 'noteOn' && e.detectedAt != null).slice(-12).map((e) => (e.detectedAt - e.t) * 1000);
@@ -177,51 +248,82 @@ export default function InputPage() {
                             {['guitar', 'bass'].map((i) => <button key={i} className={prefs.instrument === i ? 'on' : ''} onClick={() => update({ instrument: i })}>{i === 'guitar' ? 'Guitar' : 'Bass'}</button>)}
                         </div>
                         <div className="seg" role="group" aria-label="Prompt">
-                            {[['free', 'Free'], ['scale', 'Scale'], ['chord', 'Chord']].map(([m, l]) => <button key={m} className={prefs.mode === m ? 'on' : ''} onClick={() => update({ mode: m })}>{l}</button>)}
+                            {[['free', 'Free'], ['scale', 'Scale'], ['navigate', 'Navigate'], ['chord', 'Chord'], ['progression', 'Progression']].map(([m, l]) => <button key={m} className={prefs.mode === m ? 'on' : ''} onClick={() => update({ mode: m })}>{l}</button>)}
                         </div>
+                    </div>
+                    <div className="ip-controls">
                         {prefs.mode === 'scale' && <>
-                            <select value={prefs.tonic} onChange={(e) => update({ tonic: +e.target.value })} aria-label="Key">{NOTE_NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
-                            <select value={prefs.scale} onChange={(e) => update({ scale: e.target.value, position: 0 })} aria-label="Scale">{Object.entries(SCALES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select>
-                            <div className="seg" role="group" aria-label="Position">
-                                {SCALES[prefs.scale].steps.map((_, p) => <button key={p} className={prefs.position === p ? 'on' : ''} onClick={() => update({ position: p })}>{p + 1}</button>)}
+                            <div className="seg" role="group" aria-label="Pattern">
+                                {SCALE_PATTERNS.map((p) => <button key={p.id} className={prefs.pattern === p.id ? 'on' : ''} title={p.about} onClick={() => update({ pattern: p.id })}>{p.label}</button>)}
+                            </div>
+                            <div className="seg" role="group" aria-label={prefs.pattern.startsWith('diag') ? 'Starting position' : 'Position'}>
+                                {SCALES[prefs.scale].steps.map((_, p) => <button key={p} className={prefs.position === p ? 'on' : ''} title={`Position ${p + 1}: starts on degree ${p + 1} on the lowest string`} onClick={() => update({ position: p })}>{p + 1}</button>)}
+                            </div>
+                        </>}
+                        {prefs.mode === 'navigate' && <div className="seg" role="group" aria-label="Where the next note may be">
+                            {NAV_RULES.map((r) => <button key={r.id} className={prefs.navRule === r.id ? 'on' : ''} title={r.about} onClick={() => update({ navRule: r.id })}>{r.label}</button>)}
+                        </div>}
+                        {(prefs.mode === 'chord' || prefs.mode === 'progression') && <>
+                            <div className="seg" role="group" aria-label={prefs.mode === 'progression' ? 'Starting shape' : 'Shape'}>
+                                {(prefs.instrument === 'bass' ? ['E', 'A'] : GRIP_SHAPES).map((g) => {
+                                    const has = prefs.mode === 'progression' || shapes.includes(g);
+                                    return <button key={g} className={(prefs.mode === 'chord' ? shape : prefs.shape) === g ? 'on' : ''} disabled={!has} title={has ? '' : `No ${g}-shape grip for ${CHORDS[prefs.quality].name}`} onClick={() => update({ shape: g })}>{prefs.instrument === 'bass' ? `from ${g}` : `${g} shape`}</button>;
+                                })}
                             </div>
                         </>}
                         {prefs.mode === 'chord' && <>
-                            <select value={prefs.chordRoot} onChange={(e) => update({ chordRoot: +e.target.value })} aria-label="Root">{NOTE_NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
-                            <select value={prefs.quality} onChange={(e) => update({ quality: e.target.value })} aria-label="Chord">{Object.entries(CHORDS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select>
-                            <div className="seg" role="group" aria-label="Shape">
-                                {(prefs.instrument === 'bass' ? ['E', 'A'] : GRIP_SHAPES).map((g) => <button key={g} className={prefs.shape === g ? 'on' : ''} onClick={() => update({ shape: g })}>{prefs.instrument === 'bass' ? `from ${g}` : `${g} shape`}</button>)}
-                            </div>
                             {prefs.instrument === 'guitar' && <div className="seg" role="group" aria-label="Chord mode">
                                 {[['strum', 'Strum'], ['arpeggio', 'Arpeggio']].map(([m, l]) => <button key={m} className={prefs.chordMode === m ? 'on' : ''} onClick={() => update({ chordMode: m })}>{l}</button>)}
                             </div>}
-                            <select value={prefs.chordNext} onChange={(e) => update({ chordNext: e.target.value })} aria-label="After a hit">
-                                <option value="same">Same chord again</option><option value="root">Then a random root</option><option value="shape">Then a random root and shape</option>
-                            </select>
+                            <div className="seg" role="group" aria-label="After a hit">
+                                {[['same', 'Same chord again'], ['root', 'Then any root'], ['shape', 'Any root and shape']].map(([m, l]) => <button key={m} className={prefs.chordNext === m ? 'on' : ''} onClick={() => update({ chordNext: m })}>{l}</button>)}
+                            </div>
                         </>}
-                        {prefs.mode !== 'free' && <label className="check"><input type="checkbox" checked={!!prefs.octave} onChange={(e) => update({ octave: e.target.checked ? 1 : 0 })} />12 frets up</label>}
+                        {prefs.mode === 'progression' && <>
+                            <div className="seg" role="group" aria-label="Shapes through the progression">
+                                {[['nearest', 'Nearest shape'], ['fixed', 'Keep the shape']].map(([m, l]) => <button key={m} className={prefs.progFollow === m ? 'on' : ''} title={m === 'nearest' ? 'Each chord in whichever shape sits closest to the last' : 'Every chord in the starting shape, where it has one'} onClick={() => update({ progFollow: m })}>{l}</button>)}
+                            </div>
+                            <div className="seg" role="group" aria-label="Practise">
+                                {PROGRESSION_PRACTICE.map((p) => <button key={p.id} className={prefs.progPractice === p.id ? 'on' : ''} title={p.about} onClick={() => update({ progPractice: p.id })}>{p.label}</button>)}
+                            </div>
+                        </>}
+                        {prefs.mode !== 'free' && prefs.mode !== 'navigate' && <label className="check"><input type="checkbox" checked={!!prefs.octave} onChange={(e) => update({ octave: e.target.checked ? 1 : 0 })} />12 frets up</label>}
                         {prompt.kind === 'notes' && <label className="check"><input type="checkbox" checked={prefs.octaveFree} onChange={(e) => update({ octaveFree: e.target.checked })} />Any octave</label>}
                     </div>
 
                     <div className={`ip-prompt${recent ? ` ${recent}` : ''}`}>
                         <div>
                             <h2>{prompt.title}</h2>
+                            {said && <p className={`ip-verdict ${said.ok ? 'yes' : 'no'}`}>{said.ok ? '✓ ' : '✗ '}{said.text}</p>}
                             {run && <p>{prompt.kind === 'chord' ? 'Strum the grip and let it ring.' : 'Play the ringed note; it moves on when it hears it.'} {run.hits} hit · {run.misses} other{run.misses === 1 ? '' : 's'} · lap {run.laps + 1}</p>}
-                            {!run && <p>Play anything: the detected note shows on the neck, at every place it can be fretted.</p>}
+                            {!run && prompt.kind === 'free' && <p>Play anything: the detected note shows on the neck, at every place it can be fretted.</p>}
+                            {prompt.kind === 'nav' && <p>Play the next note of the scale up (↑) or down (↓), wherever the arrows allow: the page follows you along the neck.</p>}
+                            {prompt.progression && live && <div className="prog-strip" role="group" aria-label="The progression">
+                                {prompt.chords.map((c, i) => {
+                                    const asked = live.targets.some((t) => t.index === i), now = target?.index === i;
+                                    return <button key={i} className={`${now ? 'now' : ''}${asked ? ' asked' : ''}`} title={prefs.progPractice === 'sequence' ? c.name : `Practise from ${c.name}`}
+                                        onClick={() => update({ progPick: i, ...(prefs.progPractice === 'sequence' ? { progPractice: 'chord' } : {}) })}><b>{c.name}</b><small>{c.numeral}</small></button>;
+                                })}
+                            </div>}
                         </div>
                         {noteTarget && <div className="ip-next"><small>Next</small><b>{noteName(noteTarget.midi)}</b><small>string {neck.strings.length - noteTarget.string}, fret {noteTarget.fret}</small></div>}
+                        {navNext && <div className="ip-next"><small>Up</small><b>{navNext.up ? noteName(navNext.up.midi) : '–'}</b><small>down {navNext.down ? noteName(navNext.down.midi) : '–'}</small></div>}
+                        {prompt.kind === 'nav' && nav && <div className="ip-nav-count"><b>{nav.moves}</b> moves · {nav.misses} other{nav.misses === 1 ? '' : 's'}<button onClick={restartNav}>Back to the tonic</button></div>}
                         {run && <button onClick={() => { const r = startRun(prompt.targets, { octaveFree: prefs.octaveFree }); runRef.current = r; setRun(r); }}>Restart</button>}
                     </div>
 
-                    <Fretboard neck={neck} marks={marks} target={noteTarget} detected={note?.midi ?? null} root={prompt.root} window={fretWindow} />
+                    <Fretboard neck={neck} marks={marks} target={noteTarget} detected={prompt.kind === 'chord' || prompt.kind === 'nav' ? null : note?.midi ?? null} root={markRoot} window={fretWindow} heard={heard} upcoming={upcoming} scale={prompt.kind === 'nav' ? nav?.pcs ?? null : null} />
                     <Trace engine={engine} range={range} target={noteTarget?.midi ?? null} gateDb={prefs.notes.gateDb} clarity={prefs.notes.clarity} />
-                    <p className="ip-legend"><i className="lg-dot" /> pitch estimate (grey: under the clarity setting) <i className="lg-on" /> note <i className="lg-onset" /> onset <i className="lg-unp" /> onset without a steady pitch <i className="lg-level" /> level, gate in brown</p>
+                    <p className="ip-legend"><i className="lg-dot" /> pitch estimate (grey: under the clarity setting) <i className="lg-on" /> note <i className="lg-onset" /> onset <i className="lg-unp" /> onset without a steady pitch <i className="lg-level" /> level, gate in brown; dashed: the gate in use, raised to the input's noise floor + 12 dB when that is higher. Nothing under it is drawn or counted.</p>
                 </section>
 
                 <aside className="ip-right">
                     <div className="card readout">
-                        <div className="big">{note ? noteName(note.midi) : '–'}</div>
-                        <div className="cents"><i style={{ left: `${50 + Math.max(-50, Math.min(50, note?.cents ?? 0))}%` }} /><span>{note ? `${note.cents >= 0 ? '+' : ''}${note.cents.toFixed(0)} ¢` : ''}</span></div>
+                        {/* a chord: the last strum's verdict; one pitch reading of a chord would only be its lowest string */}
+                        {prompt.kind === 'chord'
+                            ? <div className={`big${said ? (said.ok ? ' yes' : ' no') : ''}`} title="The last strum">{said ? `${said.ok ? '✓' : '✗'} ${prompt.targets[0].name}` : '–'}</div>
+                            : <div className="big">{note ? noteName(note.midi) : '–'}</div>}
+                        {prompt.kind !== 'chord' && <div className="cents"><i style={{ left: `${50 + Math.max(-50, Math.min(50, note?.cents ?? 0))}%` }} /><span>{note ? `${note.cents >= 0 ? '+' : ''}${note.cents.toFixed(0)} ¢` : ''}</span></div>}
                         <dl>
                             <dt>Pitch</dt><dd>{s.frame?.hz ? `${s.frame.hz.toFixed(1)} Hz` : '–'}</dd>
                             <dt>Clarity</dt><dd>{s.frame ? s.frame.clarity.toFixed(2) : '–'}</dd>
@@ -279,7 +381,7 @@ export default function InputPage() {
                                     <span>{e.t.toFixed(2)}s</span>
                                     <b>{e.type}</b>
                                     {e.type === 'noteOn' && <span>{noteName(e.midi)} {e.cents >= 0 ? '+' : ''}{e.cents.toFixed(0)}¢ · {((e.detectedAt - e.t) * 1000).toFixed(0)} ms{e.legato ? ' · legato' : ''}</span>}
-                                    {e.type === 'noteOff' && <span>{noteName(e.midi)}</span>}
+                                    {e.type === 'noteOff' && <span>{noteName(e.midi)}{e.ghost ? ' · withdrawn: a touch before the pluck' : e.corrected ? ' · withdrawn: the attack was misread' : ''}</span>}
                                     {e.type === 'onset' && <span>{e.db.toFixed(0)} dB</span>}
                                     {e.type === 'chordCheck' && <span>match {e.match.toFixed(2)} · outside {e.outside.toFixed(2)}</span>}
                                 </li>
@@ -288,6 +390,13 @@ export default function InputPage() {
                     </div>
                 </aside>
             </main>
+
+            {prefs.mode !== 'free' && <div className="ip-grids">
+                {prefs.mode === 'progression' && <ProgressionList value={progression.id} onPick={(id) => update({ progression: id, progPick: 0 })} />}
+                {prefs.mode === 'chord' && <ChordGrid tonic={prefs.tonic} steps={SCALES[prefs.scale].steps} keyLabel={keyLabel} root={prefs.chordRoot} quality={prefs.quality}
+                    onPick={(r, q) => update({ chordRoot: r, quality: q, ...(shapesFor(q, prefs.instrument).includes(prefs.shape) ? {} : { shape: shapesFor(q, prefs.instrument)[0] }) })} />}
+                <ScaleGrid tonic={prefs.tonic} scale={prefs.scale} onPick={(t, id) => update({ tonic: t, scale: id, ...(id !== prefs.scale ? { position: 0 } : {}) })} />
+            </div>}
         </div>
     );
 }

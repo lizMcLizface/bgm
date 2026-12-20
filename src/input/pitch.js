@@ -16,7 +16,7 @@ export const toDb = (linear) => 20 * Math.log10(Math.max(linear, 1e-9));
  * YIN on `x` (the newest samples, oldest first).
  * @returns {{hz:number, clarity:number}} clarity 0..1 is 1 minus the normalised difference at the chosen lag.
  */
-export function yinEstimate(x, rate, { minHz, maxHz, threshold = 0.15 }, scratch = null) {
+export function yinEstimate(x, rate, { minHz, maxHz, threshold = 0.15, lowerHz = 0 }, scratch = null) {
     const tauMax = Math.min(Math.floor(rate / minHz), Math.floor(x.length / 2) - 2);
     const tauMin = Math.max(2, Math.floor(rate / maxHz));
     const W = x.length - tauMax - 2;
@@ -39,6 +39,14 @@ export function yinEstimate(x, rate, { minHz, maxHz, threshold = 0.15 }, scratch
         tau = tauMin;
         for (let t = tauMin + 1; t <= tauMax; t++) if (d[t] < d[tau]) tau = t;
     }
+    // `lowerHz`: the note ringing an octave below the pick. A low string's fundamental dies away before its
+    // second harmonic, and YIN's first dip then sits at half the period. While the dip at the full period is
+    // about as deep, the ringing note's octave is the answer.
+    if (lowerHz > 0 && Math.abs(12 * Math.log2(rate / tau / lowerHz) - 12) < 0.7) {
+        let best = -1;
+        for (let t = Math.max(tauMin, 2 * tau - 3); t <= Math.min(tauMax, 2 * tau + 3); t++) if (best < 0 || d[t] < d[best]) best = t;
+        if (best > 0 && d[best] <= Math.max(d[tau] + 0.08, threshold)) tau = best;
+    }
     const a = d[tau - 1], b = d[tau], c = d[tau + 1], den = a - 2 * b + c;
     const shift = den > 0 ? Math.max(-0.5, Math.min(0.5, (a - c) / (2 * den))) : 0;
     return { hz: rate / (tau + shift), clarity: Math.max(0, Math.min(1, 1 - b)) };
@@ -52,8 +60,8 @@ function lowpass(fc, rate, q) {
 
 /**
  * Feeds blocks of input in; every hop it hands back a frame:
- * `{ index, hz, clarity, rms, peak }` where `index` is the input sample count at the frame's end and
- * `rms`/`peak` (linear) are measured over that hop at the input rate.
+ * `{ index, hz, clarity, rms, peak }` where `index` is the input sample count at the frame's end, `rms`
+ * (linear) is measured over the last period of the lowest note (at least the hop) and `peak` over the hop.
  */
 export class PitchTracker {
     constructor(sampleRate, range = INSTRUMENT_RANGES.guitar, { hopSeconds = 0.01, threshold = 0.15 } = {}) {
@@ -63,7 +71,12 @@ export class PitchTracker {
         this.setRange(range);
     }
 
+    /** The note now ringing (its Hz, or 0 after a pluck or silence): an estimate an octave above it is taken
+     * as that note while its full period still fits. The note tracker sets it; a new onset clears it. */
+    setRinging(hz) { this.ringingHz = hz || 0; }
+
     setRange(range) {
+        this.ringingHz = 0;
         this.range = range;
         this.factor = Math.max(1, range.decimate | 0);
         this.rate = this.sampleRate / this.factor;
@@ -80,9 +93,14 @@ export class PitchTracker {
         this.phase = 0;
         this.hop = Math.max(1, Math.round(this.sampleRate * this.hopSeconds));
         this.sinceHop = 0;
-        this.sumSq = 0;
         this.peak = 0;
         this.index = 0;
+        // the level is the RMS over at least one period of the lowest note: over a single 10 ms hop a bass
+        // note's level swings with the phase of its cycle, and the swings read as plucks
+        this.levelSize = Math.max(this.hop, Math.ceil(this.sampleRate / range.minHz));
+        this.squares = new Float32Array(this.levelSize);
+        this.squareAt = 0;
+        this.sumSq = 0;
     }
 
     /** @param {Float32Array} block input samples; @returns frames completed during the block */
@@ -101,17 +119,19 @@ export class PitchTracker {
                 this.write = (this.write + 1) % this.size;
                 if (this.filled < this.size) this.filled++;
             }
-            this.sumSq += raw * raw;
+            this.sumSq += raw * raw - this.squares[this.squareAt];
+            this.squares[this.squareAt] = raw * raw;
+            this.squareAt = (this.squareAt + 1) % this.levelSize;
             const a = Math.abs(raw);
             if (a > this.peak) this.peak = a;
             this.index++;
             if (++this.sinceHop >= this.hop) {
-                const rms = Math.sqrt(this.sumSq / this.sinceHop), peak = this.peak;
-                this.sinceHop = 0; this.sumSq = 0; this.peak = 0;
+                const rms = Math.sqrt(Math.max(0, this.sumSq) / Math.min(this.levelSize, this.index)), peak = this.peak;
+                this.sinceHop = 0; this.peak = 0;
                 let hz = 0, clarity = 0;
                 if (this.filled === this.size && rms > 1e-5) {
                     for (let k = 0; k < this.size; k++) this.window[k] = this.ring[(this.write + k) % this.size];
-                    ({ hz, clarity } = yinEstimate(this.window, this.rate, { ...this.range, threshold: this.threshold }, this.scratch));
+                    ({ hz, clarity } = yinEstimate(this.window, this.rate, { ...this.range, threshold: this.threshold, lowerHz: this.ringingHz }, this.scratch));
                 }
                 frames.push({ index: this.index, hz, clarity, rms, peak });
             }

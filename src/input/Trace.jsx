@@ -42,6 +42,10 @@ export default function Trace({ engine, range, target, gateDb, clarity }) {
             // level band
             ctx.fillStyle = '#1a1917'; ctx.fillRect(0, h - levelH, w, levelH);
             ctx.strokeStyle = '#7a4a2c'; ctx.beginPath(); ctx.moveTo(0, L(gate)); ctx.lineTo(w, L(gate)); ctx.stroke();
+            // the gate in use: the setting, or the measured noise floor plus a margin when that is higher
+            ctx.setLineDash([3, 3]); ctx.strokeStyle = '#c0703c'; ctx.beginPath();
+            s.trace.forEach((f, i) => { const px = X(f.t), py = L(f.gate ?? gate); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+            ctx.stroke(); ctx.setLineDash([]);
             ctx.strokeStyle = '#58b9ad'; ctx.beginPath();
             s.trace.forEach((f, i) => { const px = X(f.t), py = L(f.db); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
             ctx.stroke();
@@ -54,13 +58,14 @@ export default function Trace({ engine, range, target, gateDb, clarity }) {
             const ons = events.filter((e) => e.type === 'noteOn');
             for (const on of ons) {
                 const off = s.events.find((e) => e.type === 'noteOff' && e.t >= on.t && e.midi === on.midi && s.events.indexOf(e) > s.events.indexOf(on));
+                if (off && (off.corrected || off.ghost)) continue; // withdrawn: relabelled, or a touch before a pluck
                 const x0 = X(on.t), x1 = off ? X(off.t) : w;
                 ctx.fillStyle = 'rgba(95,174,122,0.28)'; ctx.fillRect(x0, Y(on.midi) - 5, Math.max(2, x1 - x0), 10);
                 ctx.fillStyle = '#cfe9d6'; ctx.fillText(noteName(on.midi), x0 + 3, Y(on.midi) - 7);
             }
             // pitch dots
             for (const f of s.trace) {
-                if (f.midi == null || f.midi < lo || f.midi > hi) continue;
+                if (f.midi == null || f.midi < lo || f.midi > hi || f.db < (f.gate ?? gate)) continue; // under the gate: noise, not drawn
                 ctx.fillStyle = f.clarity >= minClarity ? `rgba(239,230,210,${0.35 + 0.65 * f.clarity})` : 'rgba(120,112,100,0.35)';
                 ctx.fillRect(X(f.t) - 1.5, Y(f.midi) - 1.5, 3, 3);
             }
