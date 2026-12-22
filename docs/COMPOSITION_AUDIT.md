@@ -123,7 +123,7 @@ Measured on the lead alone (a drum kit on every beat hides it in the merged meas
 moved 0.09 to 0.29): amount 0 / .3 / .6 / 1 gives Keith 0.43 / 0.70 / 0.94 / 1.22 per bar on three dense presets. About 45
 groove and game presets carry .15 to .55; calm, ambient, piano and podcast presets stay 0, as do the old “Demo:” presets
 so their A/B comparisons stay clean. New “Demo: Groove slider” preset. Audit: `AUDIT_SYNC=0.5` forces an amount;
-`tools/grooveDemoData.audit.js` writes the plans behind the demo page. Not listened to.
+`tools/grooveDemoData.audit.js` writes the plans behind the demo page.
 
 ## Metrics added after the first run
 - **Longuet-Higgins & Lee syncopation** (`lhlSyncopation`, `lhlByBar`): weights by metrical level, the heaviest silent

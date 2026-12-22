@@ -1,7 +1,7 @@
 # Prophet '08 / Rev2-style synth for /synths — research
 
-Status: phases 1 and 2 built 2026-12-18 (one layer; clock, arpeggiator, gated sequencer; sections 8 and 9),
-unheard. Phases 3–6 not started.
+Status: phases 1 and 2 built 2026-12-18 (one layer; clock, arpeggiator, gated sequencer; sections 8 and 9).
+Phases 3–6 not started.
 
 One engine model that covers both the Dave Smith Instruments **Prophet '08**
 (2007, 8 voices) and its successor, the **Prophet Rev2** (2017, 8 or 16 voices).

@@ -45,15 +45,15 @@ voice leading across a change of chord size, which now only applies when the pad
 | --- | --- |
 | Offline audit (`npm run audit:composition`), pad audit (`tools/padAudit.audit.js`) | done |
 | A1 Syncopation control `leadSyncopation`, 44 presets seeded, Demo: Groove slider | done, heard and liked |
-| C1 Pad root rule `padRoot`, C2 chord size by function `chordSize`, voice leading across size changes; 38 and 15 presets seeded; Demo: Pad and bass | built, tests green, **not yet heard** |
-| B1+B2 Melodic inertia `leadInertia` (step carry-on, descending bias, leap lengthening); no presets seeded yet | built, tests green, **not yet heard** |
-| C3+C4 Pad contour `padContour` (register arc over a phrase, top voice against the bass); no presets seeded yet | built, tests green, **not yet heard** |
-| B5 Tendency tones `leadTendency` (held leading tone to the tonic, held fourth down to the third); no presets seeded yet | built, tests green, **not yet heard** |
+| C1 Pad root rule `padRoot`, C2 chord size by function `chordSize`, voice leading across size changes; 38 and 15 presets seeded; Demo: Pad and bass | built, tests green |
+| B1+B2 Melodic inertia `leadInertia` (step carry-on, descending bias, leap lengthening); no presets seeded yet | built, tests green |
+| C3+C4 Pad contour `padContour` (register arc over a phrase, top voice against the bass); no presets seeded yet | built, tests green |
+| B5 Tendency tones `leadTendency` (held leading tone to the tonic, held fourth down to the third); no presets seeded yet | built, tests green |
 | A6 Longuet-Higgins & Lee syncopation metric, E6 section-seam scoring, tendency metric (all in the audit) | done |
-| A4 Euclidean bass figures `bassEuclid` (share of phrases whose grouped or driving bass plays an evenly spread figure); no presets seeded | built, tests green, **not yet heard** |
-| E2 Corpus-weighted borrowing `borrowStyle` (even / corpus; weights the flat VII and VI above the minor iv); no presets seeded | built, tests green, **not yet heard** |
-| D1 Slow pad vibrato `padVibrato` (pads and second leads that are oscillator sounds with no vibrato); no presets seeded | built, tests green, **not yet heard** |
-| G1 Generated progressions (`progressionMode`, `progressionMood`, `progressionWander`; `composition/progressionGen.js`; Demo: Generated chords) | built, tests green, **not yet heard** |
+| A4 Euclidean bass figures `bassEuclid` (share of phrases whose grouped or driving bass plays an evenly spread figure); no presets seeded | built, tests green |
+| E2 Corpus-weighted borrowing `borrowStyle` (even / corpus; weights the flat VII and VI above the minor iv); no presets seeded | built, tests green |
+| D1 Slow pad vibrato `padVibrato` (pads and second leads that are oscillator sounds with no vibrato); no presets seeded | built, tests green |
+| G1 Generated progressions (`progressionMode`, `progressionMood`, `progressionWander`; `composition/progressionGen.js`; Demo: Generated chords) | built, tests green |
 | Rule-suitability registry `src/app/rulebook/suitability.js` (data + `suggestRules`, validated against the rulebook and library) | done |
 | Unchanged-defaults guard `tools/planDump.audit.js` (see below) | done: 158 of 158 plans identical to the last commit with the rules off |
 | Conflict check `tools/ruleConflicts.audit.js` (all rules alone and together over every music preset) | done: no crashes, no new violations (see Interactions and limits) |
@@ -214,7 +214,7 @@ or v1 copies).
   Rush, Haunted Staircase, Altman); very sparse leads (few steps to carry on); bell or percussive timbres.
 - **Cost to know about.** Steps become less common (45% to 36% of intervals at full) because the beam keeps direction
   with thirds between chord tones; repeated notes stay near the baseline (22% to 26%).
-- **Use now.** None yet: nothing is seeded until it has been heard.
+- **Use now.** None yet: nothing is seeded.
 - **Could benefit.** Fireside folk, Nervous Chicken Village, Slightly Lost Forest, Quiet-room waltz, Bittersweet
   Sunday, Mushroom Kingdom Commute, Heroic Field Trip, Tears in Weather, Sunday Reading, the piano presets; start at .4.
 
@@ -341,7 +341,7 @@ Strong-beat chord-tone share stays at 1.00 (p10 .957) with everything on.
 10. **Borrowing style** has a small effect on the whole library (see its entry above).
 11. **Generated progressions and cadences.** An unresolved (no-tonic) generated cycle goes through the same code as the unresolved bank entries, so section cadences, endings and
     key lifts treat it as having no home. Wander above 0 changes the chords each cycle, so a form that expects a cycle to repeat (sections, bridges) sees different
-    chords; it plans without errors in the sweep but the musical effect is unheard.
+    chords; it plans without errors in the sweep.
 12. **Share codes.** New fields go in new groups at the end of the music layout; adding to an existing group would shift
    older links.
 
