@@ -75,7 +75,8 @@ export const HANDS = {
     both: 'Hands together, an octave apart',
     contrary: 'Contrary motion: the hands move apart and back',
 };
-export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', startTier: 0, fingers: true, arp: DEFAULT_ARP };
+export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', startTier: 0, fingers: true, arp: DEFAULT_ARP,
+    play: 'wait', timed: { notesPerBeat: 2, start: 60, target: 100, click: true, climb: true, repeat: true } };
 
 /**
  * Scale degrees of a pattern over `octaves` octaves (0 is the key note, 7 the octave above), up and back down,
@@ -244,8 +245,12 @@ export function fingeringLine(prompt, { whole = false } = {}) {
 
 /** The keys the lit-keys tier shows mid-run: the next step bright, the rest of the run outlined. */
 export function liveCue(prompt, attempt) {
+    return cueAt(prompt, attempt?.result ? prompt.steps.length : attempt ? progress(attempt).step : 0);
+}
+
+/** The same, for a run that has got to step `at` (against the metronome the clock says where that is). */
+export function cueAt(prompt, at) {
     if (prompt.tier !== 0) return prompt.cue;
-    const at = attempt?.result ? prompt.steps.length : attempt ? progress(attempt).step : 0;
     const next = prompt.steps[at] ?? [];
     const rest = [...new Set(prompt.steps.slice(at + 1).flat())].filter((m) => !next.includes(m));
     return { ...prompt.cue, exact: next, outline: rest, root: at === 0 ? next : [], fingers: prompt.showFingers ? stepFingers(prompt, at) : {} };
@@ -415,6 +420,30 @@ function describeTiming(e, prompt) {
     const list = stumbles.slice(0, 2).map(what);
     const more = stumbles.length > 2 ? `, and ${stumbles.length - 2} more` : '';
     return `${head} ${stumbles.length === 1 ? 'One stumble' : `${stumbles.length} stumbles`}: ${list.join('; ')}${more}.`;
+}
+
+// ---- against the metronome (app/session/timedLine.js) -------------------------------------------------------
+
+/**
+ * A pass in words: what kept it from being clean, and where. Lines up with timedLine.js summarizeLine.
+ * "13 of 15 in time, 2 missed. Trouble around the 5th to 7th notes (G A B), where the right-hand thumb passes under finger 3."
+ */
+export function describePass(s, prompt) {
+    const unit = prompt.steps[0].length > 1 ? 'steps' : 'notes', ms = Math.round((s.mean ?? 0) * 1000);
+    if (!s.hit) return s.extra ? 'None of the notes played fitted the run: check the octave and the start, or slow down.' : 'Nothing played.';
+    const parts = [`${s.inTime} of ${s.notes} in time`];
+    if (s.missed) parts.push(`${s.missed} missed`);
+    if (s.extra) parts.push(`${s.extra} extra`);
+    if (Math.abs(ms) >= 25) parts.push(`${Math.abs(ms)} ms ${ms > 0 ? 'late' : 'early'} on average`);
+    let where = '';
+    if (s.spot) {
+        const { from, to } = s.spot, name = (i) => prompt.names[((prompt.steps[i][prompt.steps[i].length - 1] % 12) + 12) % 12];
+        const list = Array.from({ length: to - from + 1 }, (_, k) => name(from + k)).join(' ');
+        const cross = Array.from({ length: to - from + 1 }, (_, k) => crossingAt(prompt, from + k)).find(Boolean) ?? '';
+        where = ` Trouble ${from === to ? `at the ${ordinal(from + 1)} ${unit.slice(0, -1)}` : `around the ${ordinal(from + 1)} to ${ordinal(to + 1)} ${unit}`} (${list})${cross}.`;
+    }
+    const lean = s.lean && s.inTime < s.notes ? ` Even, but ${s.lean} all the way: if it felt on the beat, measure your setup under Key delay.` : '';
+    return `${parts.join(', ')}.${lean}${where}`;
 }
 
 // ---- the run as a song, for the staff ---------------------------------------------------------------------

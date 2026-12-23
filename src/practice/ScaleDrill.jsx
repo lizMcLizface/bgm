@@ -1,15 +1,18 @@
 // The scale and pattern drill in the card area (scales.js). Wait-for-me: each run waits for the player, and is
 // judged note by note; a wrong key is a slip, marked red, and the run waits at that note for the right one (with
 // "Start over after a wrong key" on, a slip ends the run as before). A clean run reports how even it was and
-// moves on; a run with slips stays on the card to go again, or Skip. The keyboard's cue and marks go up to the page through onCue.
+// moves on; a run with slips stays on the card to go again, or Skip. On the beat: the run goes against the
+// metronome (useTimedLine.js) at the item's own tempo, which climbs to the target (tempoLadder.js). The keyboard's cue and marks go up to the page through onCue.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Choice } from './Choice.jsx';
+import { Choice, Toggle } from './Choice.jsx';
 import HelpLevels from './HelpLevels.jsx';
-import { SC_TIERS, SC_MAX, PATTERNS, HANDS, ARP_DEGREES, ARP_SHAPES, DEFAULT_ARP, groupSize, patternLabel, scaleSong, scaleTitle, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, fingeringLine, STUMBLE } from './scales';
+import { SC_TIERS, SC_MAX, DEFAULT_SC, PATTERNS, HANDS, ARP_DEGREES, ARP_SHAPES, DEFAULT_ARP, groupSize, patternLabel, scaleSong, scaleTitle, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, cueAt, describePass, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, fingeringLine, STUMBLE } from './scales';
 import { FIFTHS, keyName } from './chords';
 import { nextItem, newRecord, shownTier } from './mastery';
 import Score from './songs/Score.jsx';
+import { useTimedLine, COUNT_IN } from './useTimedLine';
+import { newTempo, climb, clampTempo, TEMPO_STEP } from '../app/session/tempoLadder';
 
 /**
  * @param {object} props
@@ -21,6 +24,9 @@ import Score from './songs/Score.jsx';
  * @param {(item: object, answer: object) => 'up'|'down'|null} props.onAnswer - scores it, returns the tier change
  * @param {object} props.stream
  * @param {(cue: object) => void} props.onCue
+ * @param {(item: object, key: string, tempo: object) => void} props.onTempo - keeps an item's tempo (tempoLadder.js) for `key` notes a beat
+ * @param {() => Promise<AudioContext|null>} props.ensureAudio
+ * @param {Record<string, number>} props.delays - measured key delay per source, ms
  */
 /**
  * The run written out as notes, a row per hand: each note's name with its finger under it, in the pattern's
@@ -64,6 +70,8 @@ function PatternBar({ settings, onSettings }) {
     const one = settings.patterns.length === 1;
     return (
         <div className="pr-patternbar">
+            <Choice value={settings.play ?? 'wait'} onChange={(v) => onSettings({ play: v })}
+                options={[['wait', 'Wait for me', 'The run waits for each note'], ['timed', 'On the beat', 'Against the metronome, at a tempo that climbs as you play it clean']]} />
             <div className="pr-tabs pr-pattern-tabs">
                 {Object.entries(PATTERNS).map(([id, p]) => (
                     <button key={id} type="button" title={`${p.text}${one ? '' : ' (click to practise only this; shift-click to mix it in or out)'}`}
@@ -142,7 +150,65 @@ export function RhythmStrip({ e, prompt, vels }) {
 }
 const ordinalName = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
-export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, stream, onCue }) {
+/**
+ * A pass against the metronome as a picture, a column per note: how late (up) or early (down) it came against its
+ * beat, a cross where it was missed, a dot under it for an extra press nearby.
+ */
+export function BeatStrip({ pass, prompt }) {
+    const step = 22, x0 = 70, H = 26, w = x0 + pass.steps.length * step, h = H * 2 + 26;
+    const colour = { on: '#5fbf7a', close: '#a9c25a', off: '#e8b04a' };
+    const name = (i) => prompt.names[((prompt.steps[i][prompt.steps[i].length - 1] % 12) + 12) % 12];
+    return (
+        <div className="pr-rhythm">
+            <svg viewBox={`0 0 ${w} ${h}`} style={{ maxWidth: w * 1.3 }}>
+                <text x={0} y={H + 4} fontSize={11} fill="currentColor" opacity={0.75}>the beat</text>
+                <text x={0} y={H - 12} fontSize={9} fill="currentColor" opacity={0.5}>late</text>
+                <text x={0} y={H + 20} fontSize={9} fill="currentColor" opacity={0.5}>early</text>
+                <line x1={x0} x2={w} y1={H} y2={H} stroke="currentColor" opacity={0.35} />
+                {pass.steps.map((s, i) => {
+                    const x = x0 + i * step + step / 2, ms = Math.round((s.offset ?? 0) * 1000);
+                    const len = Math.max(-1, Math.min(1, (s.offset ?? 0) / (pass.spacing / 2))) * (H - 4);
+                    const extra = pass.extras.filter((at) => at === i).length;
+                    return (
+                        <g key={i}>
+                            <title>{`${ordinalName(i + 1)}, ${name(i)}: ${s.status === 'missed' ? 'missed' : s.status === 'on' ? 'on the beat' : `${Math.abs(ms)} ms ${ms > 0 ? 'late' : 'early'}`}${extra ? `, ${extra} extra` : ''}`}</title>
+                            <rect x={x - step / 2} y={0} width={step} height={h - 14} fill="transparent" />
+                            {s.status === 'missed'
+                                ? <path d={`M${x - 5} ${H - 5}l10 10m0 -10l-10 10`} stroke="#e2574c" strokeWidth={2.5} />
+                                : <rect x={x - 5} y={len > 0 ? H - len : H} width={10} height={Math.max(2, Math.abs(len))} rx={2} fill={colour[s.status]} />}
+                            {extra > 0 && <circle cx={x} cy={H * 2 + 4} r={3} fill="#e2574c" />}
+                            <text x={x} y={h - 2} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.75}>{name(i)}</text>
+                        </g>
+                    );
+                })}
+            </svg>
+            <small className="pr-muted">Up: late, down: early, against the click. ✕ missed; a red dot: an extra note there.</small>
+        </div>
+    );
+}
+
+/** The tempo's buttons: this pattern's own tempo, the target it climbs to, and how the run goes. */
+function TempoBar({ timed, tempo, busy, onTempo, onTimed }) {
+    const Step = ({ label, value, onChange, title }) => (
+        <span className="pr-bpm" title={title}>{label}
+            <button type="button" disabled={busy} onClick={() => onChange(clampTempo(value - TEMPO_STEP))} aria-label={`${label} slower`}>−</button>
+            <b>{value}</b>
+            <button type="button" disabled={busy} onClick={() => onChange(clampTempo(value + TEMPO_STEP))} aria-label={`${label} faster`}>+</button>
+        </span>
+    );
+    return (
+        <div className="pr-tempobar">
+            {Step({ label: 'Tempo', value: tempo.bpm, onChange: onTempo, title: 'This pattern\'s own tempo in this key, in beats a minute' })}
+            {timed.climb && Step({ label: 'Target', value: timed.target, onChange: (v) => onTimed({ target: v }), title: 'The tempo it climbs to, for every pattern' })}
+            <Choice label="Notes a beat" value={timed.notesPerBeat} disabled={busy} options={[1, 2, 3, 4].map((n) => [n, String(n)])} onChange={(v) => onTimed({ notesPerBeat: v })} />
+            <Toggle on={timed.click} onChange={(v) => onTimed({ click: v })} title="Off: the count and the beat lights stay, the click is silent">Click</Toggle>
+            <Toggle on={timed.climb} onChange={(v) => onTimed({ climb: v })} title={`A clean pass goes up ${TEMPO_STEP} bpm until the target; two rough ones in a row go back ${TEMPO_STEP}`}>Climb to the target</Toggle>
+            <Toggle on={timed.repeat} onChange={(v) => onTimed({ repeat: v })} title="After each pass, count in and go round again">Keep going</Toggle>
+        </div>
+    );
+}
+
+export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, onTempo, stream, onCue, ensureAudio, delays }) {
     const tonics = useMemo(() => (tonic === 'all' ? FIFTHS : [tonic]), [tonic]);
     const items = useMemo(() => scaleItems(settings, { tonics, scaleId }), [settings, tonics, scaleId]);
     const startTier = Math.min(settings.startTier ?? 0, SC_MAX);
@@ -154,7 +220,26 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     const [last, setLast] = useState(null); // the previous clean run's report, shown on the next card
     const live = useRef({});
     const prompt = useMemo(() => (current ? makeScalePrompt(current.item, shownTier(views[current.item.id], current.hints), { fingers: settings.fingers !== false }) : null), [current, views, settings.fingers]);
-    live.current = { current, attempt, feedback, prompt, items, views, order, strict: settings.strict };
+    const timedMode = settings.play === 'timed';
+    live.current = { current, attempt, feedback, prompt, items, views, order, strict: settings.strict, timedMode };
+
+    // ---- on the beat -----------------------------------------------------------------------------------
+    const timed = { ...DEFAULT_SC.timed, ...settings.timed }, tempoKey = String(timed.notesPerBeat);
+    const tempo = (current && views[current.item.id].tempo?.[tempoKey]) ?? newTempo(timed.start);
+    const [pass, setPass] = useState(null); // the last pass: { ...summary, prompt, change, next }
+    const runId = `${timedMode}|${current?.item.id}|${prompt?.tier}|${timed.notesPerBeat}`;
+    const line = useTimedLine({
+        id: runId, steps: prompt?.steps ?? [], anyOctave: !!prompt?.target.anyOctave, bpm: tempo.bpm, notesPerBeat: timed.notesPerBeat, click: timed.click, ensureAudio, stream, delays,
+        onPass: (summary) => {
+            if (!summary.hit && !summary.extra) { setPass({ ...summary, prompt, change: null, next: tempo.bpm }); return false; } // nobody there: no answer, and no more rounds
+            onAnswer(current.item, { ok: summary.outcome !== 'rough', clean: summary.outcome === 'clean', hinted: false });
+            const out = climb(tempo, summary.outcome, { target: timed.target, auto: timed.climb, played: summary.bpm });
+            onTempo(current.item, tempoKey, out.tempo);
+            setPass({ ...summary, prompt, change: out.change, next: out.tempo.bpm });
+            return timed.repeat && !(timed.climb && out.change === 'target');
+        },
+    });
+    useEffect(() => setPass(null), [runId]);
 
     const ask = useCallback((lastId = null) => {
         const { items: list, views: v, order: o } = live.current;
@@ -169,7 +254,7 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     useEffect(() => () => clearTimeout(timer.current), []);
     useEffect(() => stream.subscribe((e) => {
         const { current: cur, prompt: p, feedback: fb } = live.current;
-        if (!cur || !p || e.type !== 'on' || fb?.result.clean) return;
+        if (!cur || !p || e.type !== 'on' || fb?.result.clean || live.current.timedMode) return;
         let a = live.current.attempt;
         if (!a || a.result) { a = startScaleAttempt(p.target, { strict: !!live.current.strict }); setFeedback(null); }
         a = scaleStep(a, e);
@@ -194,19 +279,25 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     const result = feedback?.result, showing = feedback?.prompt ?? prompt;
     useEffect(() => {
         if (!showing) { onCue({}); return; }
+        if (timedMode) { onCue({ ...cueAt(showing, line.view?.at ?? 0), marks: line.view?.wrong != null ? { [line.view.wrong]: 'wrong' } : {} }); return; }
         const marks = result ? scaleMarks(result) : {};
         if (result?.clean) { onCue({ marks, chordRoot: showing.item.tonic, tonic: showing.item.tonic }); return; }
         const cue = liveCue(showing, result ? null : attempt); // after a run ends, the next key starts it again from the top
         // mid-run only the last key, so the next one stays visible: red when it was a slip
         const lastKey = attempt?.played[attempt.played.length - 1], slipped = attempt?.slips?.length && attempt.slips[attempt.slips.length - 1].wrong === lastKey;
         onCue({ ...cue, marks: result ? marks : lastKey != null ? { [lastKey]: slipped ? 'wrong' : 'right' } : {} });
-    }, [showing, result, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [showing, result, attempt, timedMode, line.view?.at, line.view?.wrong]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // changing how it is played starts the card afresh
+    useEffect(() => { clearTimeout(timer.current); setFeedback(null); setAttempt(null); }, [timedMode]);
 
     const pick = (tier) => { if (!current) return; onTier(current.item, tier); setFeedback(null); setAttempt(null); };
     const record = current ? views[current.item.id] : null;
-    const done = attempt && !attempt.result ? progress(attempt).step : 0;
+    const done = timedMode ? line.view?.at ?? 0 : attempt && !attempt.result ? progress(attempt).step : 0;
     const run = useMemo(() => (showing && settings.sheet !== false ? scaleSong(showing) : null), [showing, settings.sheet]);
-    const slipStarts = useMemo(() => new Set(((result ?? attempt)?.slips ?? []).map((x) => run?.startOf(x.at))), [result, attempt, run]);
+    const missedNow = line.view?.missed ?? (pass?.hit ? pass : null)?.steps.flatMap((s, i) => (s.status === 'missed' ? [i] : [])), missedKey = missedNow?.join() ?? '';
+    const slips = useMemo(() => (timedMode ? (missedKey ? missedKey.split(',').map((at) => ({ at: Number(at) })) : []) : (result ?? attempt)?.slips ?? []), [timedMode, missedKey, result, attempt]);
+    const slipStarts = useMemo(() => new Set(slips.map((x) => run?.startOf(x.at))), [slips, run]);
     const staffHands = showing ? (showing.steps[0].length > 1 ? null : [showing.item.hands === 'left' ? 'left' : 'right']) : null;
 
     return (
@@ -218,8 +309,28 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
                 <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
                 <div className="pr-sub">{showing.cue.text}</div>
                 {<div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>}
-                <RunLine prompt={showing} at={result ? (result.clean ? showing.steps.length : -1) : done} slips={(result ?? attempt)?.slips} fingers={settings.fingers !== false} />
+                <RunLine prompt={showing} at={result ? (result.clean ? showing.steps.length : -1) : done} slips={slips} fingers={settings.fingers !== false} />
                 {run && showing.tier <= 1 && <Score song={run.song} at={result ? null : run.startOf(done)} missed={slipStarts} hands="both" fingers={settings.fingers !== false ? run.fingers : null} staves={staffHands} />}
+                {timedMode ? <>
+                    <TempoBar timed={timed} tempo={tempo} busy={!!line.view || line.waiting} onTempo={(bpm) => onTempo(current.item, tempoKey, { ...tempo, bpm, rough: 0 })} onTimed={(patch) => onSettings({ timed: { ...timed, ...patch } })} />
+                    <div className="pr-slot">
+                        {line.view ? <>
+                            <div className="pr-beats" aria-label={`beat ${(line.view.beat % COUNT_IN) + 1}`}>
+                                {Array.from({ length: COUNT_IN }, (_, i) => <i key={i} className={`${i === 0 ? 'down' : ''}${line.view.beat >= 0 && line.view.beat % COUNT_IN === i ? ' now' : ''}`} />)}
+                                {line.view.countIn > 0 && <span className="pr-countin">count-in {line.view.countIn}</span>}
+                            </div>
+                            <div className="pr-help">{tempo.bpm} bpm · {line.view.hit} of {showing.steps.flat().length}{line.view.missed.length ? ` · ${line.view.missed.length} missed` : ''}{line.view.extra ? ` · ${line.view.extra} extra` : ''}</div>
+                        </> : pass ? <div className="pr-result">
+                            <strong>{!pass.hit && !pass.extra ? 'Stopped' : pass.outcome === 'clean' ? `Clean at ${pass.bpm} bpm` : pass.outcome === 'fair' ? `Through at ${pass.bpm} bpm` : `Rough at ${pass.bpm} bpm`}</strong>
+                            <span className="pr-detail">{describePass(pass, showing)}{pass.change === 'up' ? ` Next: ${pass.next} bpm.` : pass.change === 'down' ? ` Two rough passes: back to ${pass.next} bpm.` : pass.change === 'target' ? ' That is the target: raise it, or go on to the next pattern.' : ''}</span>
+                        </div> : <div className="pr-help">After a count of {COUNT_IN}, play {timed.notesPerBeat === 1 ? 'a note' : `${timed.notesPerBeat} notes`} to each beat.{tempo.best ? ` Fastest clean pass so far: ${tempo.best} bpm.` : ''}</div>}
+                    </div>
+                    {pass?.hit > 0 && !line.view && <BeatStrip pass={pass} prompt={showing} />}
+                    <div className="pr-actions">
+                        {line.view || line.waiting ? <button onClick={line.stop}>Stop</button> : <button className="primary" onClick={line.start}>{pass ? 'Again' : 'Start'}</button>}
+                        <button onClick={askNext}>Next pattern</button>
+                    </div>
+                </> : <>
                 <div className="pr-slot">
                 {!result && <div className="pr-help">{attempt ? `${done} of ${showing.steps.length}${attempt.slips?.length ? ` · ${attempt.slips.length} slip${attempt.slips.length > 1 ? 's' : ''}, keep going` : ''}` : showing.cue.help}</div>}
                 {result && <div className="pr-result">
@@ -235,6 +346,7 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
                     <button onClick={() => { setFeedback(null); setAttempt(null); }} disabled={!attempt}>Restart</button>
                     <button onClick={askNext}>Skip</button>
                 </div>
+                </>}
             </>}
             {items.length > 0 && <div className="pr-ivgrid">
                 {tonics.map((t) => (

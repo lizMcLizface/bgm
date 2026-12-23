@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, liveCue, octavesFor, arpeggioDegrees, keyFifthsFor, DEFAULT_SC } from './scales';
+import { patternDegrees, scaleSteps, scaleItems, makeScalePrompt, fingeringLine, stepFingers, startScaleAttempt, scaleStep, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, liveCue, cueAt, describePass, octavesFor, arpeggioDegrees, keyFifthsFor, DEFAULT_SC } from './scales';
 
 const names = (midis) => midis.map((m) => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][m % 12]).join(' ');
 const C = { tonic: 0, scaleId: 'Major-1', octaves: 1, hands: 'right' };
@@ -130,5 +130,22 @@ describe('arpeggios with more to them', () => {
     it('key signatures', () => {
         expect(keyFifthsFor(7, 'Major-1')).toBe(1);
         expect(keyFifthsFor(9, 'Major-6')).toBe(0);
+    });
+});
+
+describe('a pass against the metronome', () => {
+    it('is told in words, with the thumb crossing where the trouble was', () => {
+        const p = makeScalePrompt({ ...C, pattern: 'scale' }, 0);
+        const on = (i) => ({ offset: 0, status: i === 3 ? 'missed' : 'on' });
+        const base = { notes: 15, hit: 14, inTime: 13, missed: 1, extra: 1, mean: 0.04, steps: p.steps.map((_, i) => on(i)), extras: [3] };
+        expect(describePass({ ...base, spot: { from: 3, to: 4 } }, p)).toBe('13 of 15 in time, 1 missed, 1 extra, 40 ms late on average. Trouble around the 4th to 5th notes (F G), where the right-hand thumb passes under finger 3.');
+        expect(describePass({ ...base, hit: 0, extra: 0 }, p)).toBe('Nothing played.');
+        expect(describePass({ ...base, hit: 0, extra: 9 }, p)).toMatch(/^None of the notes/);
+        expect(describePass({ ...base, hit: 15, inTime: 4, missed: 0, extra: 0, mean: 0.15, lean: 'late', spot: null }, p)).toMatch(/Even, but late all the way/);
+    });
+    it('lights the step the clock has reached', () => {
+        const p = makeScalePrompt({ ...C, pattern: 'scale' }, 0);
+        expect(cueAt(p, 2).exact).toEqual([64]);
+        expect(cueAt(p, 15).exact).toEqual([]);
     });
 });

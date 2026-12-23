@@ -308,6 +308,13 @@ export default function PracticePage() {
     };
     const onIvAnswer = useCallback(answerOn('iv', IV_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
     const onScAnswer = useCallback(answerOn('sc', SC_MAX), []); // eslint-disable-line react-hooks/exhaustive-deps
+    // a pattern's own tempo, by how many notes go to a beat, kept with its record
+    const onScTempo = useCallback((item, key, tempo) => {
+        const recs = live.current.records, rec = recs[item.id] ?? newRecord(Math.min(live.current.drill.sc.startTier ?? 0, SC_MAX));
+        const next = { ...recs, [item.id]: { ...rec, tempo: { ...rec.tempo, [key]: tempo } } };
+        live.current.records = next;
+        setRecords(next);
+    }, []);
     // the player picks a level for an interval or a pattern (null: the offer waved away)
     const tierOn = (key, maxTier) => (item, tier) => {
         const recs = live.current.records, start = Math.min(live.current.drill[key].startTier ?? 0, maxTier), rec = recs[item.id] ?? newRecord(start);
@@ -508,7 +515,7 @@ export default function PracticePage() {
                 view === 'delay' && !inSession ? <div className="pr-card"><DelayCheck ensureAudio={startAudio} stream={stream} delays={delays} onDelays={changeDelays} /></div> :
                 view === 'scale' && !inSession ? <ScaleView tonic={scaleTonic} scaleId={drill.scaleId} size={drill.size} onCue={setScaleCue} onSound={sound} /> :
                 songMode && !inSession ? <SongView stream={stream} onCue={setSongCue} onRoll={setSongRoll} playNote={playNote} ensureAudio={startAudio} delays={delays} /> :
-                scMode && !inSession ? <ScaleDrill settings={drill.sc} onSettings={setSc} onTier={onScTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} stream={stream} onCue={setScCue} /> :
+                scMode && !inSession ? <ScaleDrill settings={drill.sc} onSettings={setSc} onTier={onScTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} onTempo={onScTempo} stream={stream} onCue={setScCue} ensureAudio={startAudio} delays={delays} /> :
                 ivMode && !inSession ? <IntervalDrill settings={drill.iv} onSettings={setIv} onTier={onIvTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} startTier={drill.iv.startTier ?? 0}
                     records={records} taught={taught} lessonsFirst={drill.lessonsFirst} onAnswer={onIvAnswer} onLesson={startIntervalLesson} stream={stream} names={keyNames} onCue={setIvCue} /> :
                 block?.id === 'close' ? <SessionClose session={inSession} stats={session} last={log.sessions?.[0]} onDone={finishSession} /> :
@@ -567,7 +574,7 @@ export default function PracticePage() {
                         {ivMode && <Choice label="Range" value={drill.iv.range ?? 'home'} onChange={(v) => setIv({ range: v })} options={Object.entries(WALKS).map(([id, w]) => [id, w.label, w.text])}
                             title="Where the intervals stay: a chain that would go past the edge goes on from the same note an octave back" />}
                         {ivMode && <Toggle on={drill.iv.walk !== false} onChange={(v) => setIv({ walk: v })} title="The next interval starts on the note the last one ended on; past the top or bottom, on that note an octave back">Carry on from the last note</Toggle>}
-                        {scMode && <Toggle on={!!drill.sc.strict} onChange={(v) => setSc({ strict: v })} title="Off: a wrong key is marked and counted, and you play on. On: a wrong key ends the run and you start from the top">Start over after a wrong key</Toggle>}
+                        {scMode && drill.sc.play !== 'timed' && <Toggle on={!!drill.sc.strict} onChange={(v) => setSc({ strict: v })} title="Off: a wrong key is marked and counted, and you play on. On: a wrong key ends the run and you start from the top">Start over after a wrong key</Toggle>}
                         {!scMode && <Toggle on={drill.lessonsFirst} onChange={(v) => setD({ lessonsFirst: v })} title="On: a chord or interval is asked only after its lesson. Off: everything is asked straight away">Lessons first</Toggle>}
                         {scMode ? <Choice wrap label="New patterns start at" value={drill.sc.startTier ?? 0} onChange={(v) => setSc({ startTier: v })} options={SC_TIERS.map((t, k) => [k, t.label, t.help])} />
                             : ivMode ? <Choice wrap label="New intervals start at" value={drill.iv.startTier ?? 0} onChange={(v) => setIv({ startTier: v })} options={IV_TIERS.map((t, k) => [k, t.label, t.help])} />
