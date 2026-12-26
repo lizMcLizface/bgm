@@ -119,6 +119,7 @@ import { isUnlocked } from './quests/questState';
 import QuestWidget from './quests/QuestWidget';
 import PreviewGuide from './quests/PreviewGuide';
 import TestRestart, { ANNOUNCE_KEY } from './quests/TestRestart';
+import { MORE_PAGES } from './morePages';
 import MiniKeyboard from './MiniKeyboard';
 import { generationFromSearch, withGeneration } from './generation';
 
@@ -826,6 +827,7 @@ const GenerativeApp = () => {
     const [settings, setSettings] = useState({ ...gen.settings });
     const [ruleFocus, setRuleFocus] = useState(null);
     const prepareTourStep = useCallback(step => {
+        setWelcoming(false);
         if (step.rulePage) setRuleFocus(previous => ({ page: step.rulePage, revision: (previous?.revision ?? 0) + 1 }));
     }, []);
     const [book, setBookState] = useState(initialBook);
@@ -927,6 +929,8 @@ const GenerativeApp = () => {
     // The guided tour opens by itself on a first visit (shared links too), and from the ⚙ menu.
     // Opened by itself it starts on a prompt that dims the page; from the menu it goes straight to the steps.
     const [tourOpen, setTourOpen] = useState(false);
+    // from the first moment of a first visit until its welcome is answered: nothing else asks for attention meanwhile
+    const [welcoming, setWelcoming] = useState(() => !previewVisit && !tourSeen() && !linkedView && !(readPref('bgm-hide-ui', firstVisit) && minimalTourSeen()));
     const [tourPrompt, setTourPrompt] = useState(false);
     // whether the open tour is the minimal view's (tourSteps.js, MINIMAL_TOUR_STEPS)
     const [tourMinimal, setTourMinimal] = useState(false);
@@ -1928,17 +1932,20 @@ const GenerativeApp = () => {
             )}
 
             {tourOpen && <Tour key={tourRange.id} only={tourOnly} prompt={tourPrompt} fromStage={tourRange.from} toStage={tourRange.to} minimal={tourMinimal}
-                onUnlockAll={() => { quests.skipThrough(LAST_STAGE); quests.setOff(true); setStage(LAST_STAGE); }} onStep={prepareTourStep} onClose={() => setTourOpen(false)} />}
+                onUnlockAll={() => { quests.skipThrough(LAST_STAGE); quests.setOff(true); setStage(LAST_STAGE); }} onStep={prepareTourStep} onClose={() => { setTourOpen(false); setWelcoming(false); }} />}
             {helpOpen && <Tour reference onClose={() => setHelpOpen(false)} />}
             {armed && armed !== 'perc' && ROLES[armed] && pickerRole === null && soundRole === null && !tourOpen
                 && <MiniKeyboard role={armed} label={ROLES[armed].label.split(' / ')[0]} generator={gen} onClose={() => setArmed(null)} />}
-            <TestRestart />
+            {import.meta.env.DEV && <TestRestart />}
             {preview && <PreviewGuide onStart={startFromBeginning} />}
-            {!preview && <QuestWidget quests={quests} stage={stage} hidden={helpOpen}
+            {!preview && <QuestWidget quests={quests} stage={stage} hidden={helpOpen || welcoming}
                 corner={zen}
                 onShowLevel={(level) => { if (zen) { setZen(false); writePref(MINIMAL_TOUR_KEY, true); } setTimeout(() => openTour(false, { from: level, to: level }), 300); }} />}
 
             <footer className="gen-footer">
+                <p className="gen-footer-links">
+                    {MORE_PAGES.map(([path, name, about]) => <a key={path} href={import.meta.env.BASE_URL + path} title={about}>{name}</a>)}
+                </p>
                 <p className="gen-footer-links">
                     <a href="https://github.com/lizMcLizface/bgm" target="_blank" rel="noopener noreferrer">Source code on GitHub</a>
                     <span>MIT licence</span>

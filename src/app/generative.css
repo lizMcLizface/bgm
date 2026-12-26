@@ -1187,6 +1187,17 @@ body {
     gap: 6px;
 }
 
+/* the other pages of the site, in the menu */
+.gen-menu-link {
+    display: block;
+    padding: 4px 0;
+    color: var(--gen-accent);
+}
+
+.gen-menu-link small {
+    display: block;
+}
+
 /* Randomize: phrase row, then the buttons and how random they are. */
 .gen-randomize {
     display: grid;

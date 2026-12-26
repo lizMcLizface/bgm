@@ -21,6 +21,7 @@ import FeatureIntro from './FeatureIntro';
 import FluidControls from './visuals/FluidControls';
 import SceneryControls from './visuals/SceneryControls';
 import WasmQuality from '../audio/WasmQuality';
+import { MORE_PAGES } from './morePages';
 import { LinkIcon, SpeakerIcon, SunIcon, MoonIcon, AutoThemeIcon, PaletteIcon } from './icons';
 
 const VOLUME_KEY = 'bgm-volume';
@@ -395,6 +396,10 @@ export const SettingsMenu = ({ link, saving, phrase, onStartOver, smooth, intro,
                         <small role="status">{midi.status || 'Play a voice or the drums from a MIDI keyboard. Arm a voice with its keyboard button first.'}</small>
                     </section>
                 )}
+                <section className="gen-menu-section">
+                    <h3>More pages</h3>
+                    {MORE_PAGES.map(([path, name, about]) => <a key={path} className="gen-menu-link" href={import.meta.env.BASE_URL + path}>{name}<small>{about}</small></a>)}
+                </section>
                 {(onStartOver || onTour) && (
                     <section className="gen-menu-section">
                         <h3>Help</h3>

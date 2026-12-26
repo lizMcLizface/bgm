@@ -6,6 +6,7 @@ import FirefoxAndroidNotice from '../audio/FirefoxAndroidNotice';
 import './generative.css';
 import { applyTheme, storedTheme } from './theme';
 import { initialEngine } from './WasmOptions';
+import PageGuard from '../components/PageGuard.jsx';
 
 applyTheme(storedTheme());
 
@@ -17,6 +18,6 @@ if (initialEngine() === 'wasm') import('./engine/wasmInstrument').catch(() => {}
 ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>
         <FirefoxAndroidNotice />
-        <GenerativeApp />
+        <PageGuard><GenerativeApp /></PageGuard>
     </React.StrictMode>
 );

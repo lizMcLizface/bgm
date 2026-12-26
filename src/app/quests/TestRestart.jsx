@@ -1,5 +1,5 @@
 // TEMPORARY, for testing: back to a first visit, or to the start of any level (earlier levels' quests are marked
-// not asked for, the later ones start fresh), then reloads the page. Remove before shipping.
+// not asked for, the later ones start fresh), then reloads the page. Shown on the dev server only (GenerativeApp.jsx).
 
 import React, { useState } from 'react';
 import { STAGES, STAGE_KEY, TOUR_KEY, MINIMAL_TOUR_KEY, QUESTS_INTRO_KEY } from '../tourSteps';

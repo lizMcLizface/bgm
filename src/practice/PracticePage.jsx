@@ -478,7 +478,7 @@ export default function PracticePage() {
     return (
         <div className="practice">
             <header className="pr-head">
-                <div className="pr-title"><h1>Practice</h1><span>{ivMode ? 'Intervals, the building blocks of chords' : scMode ? 'Scales and patterns' : songMode ? 'Songs' : 'Diatonic chords on the cue ladder'}</span></div>
+                <div className="pr-title"><a className="pr-home" href={import.meta.env.BASE_URL}>← calmbgm</a><h1>Practice</h1><span>{ivMode ? 'Intervals, the building blocks of chords' : scMode ? 'Scales and patterns' : songMode ? 'Songs' : 'Diatonic chords on the cue ladder'}</span></div>
                 <div className="pr-io">
                     <button className={audio === 'on' ? '' : 'primary'} onClick={startAudio}>{audio === 'on' ? 'Sound on' : audio === 'starting' ? 'Starting…' : 'Start sound'}</button>
                     <button onClick={connectMidi}>Connect MIDI</button>

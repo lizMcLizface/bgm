@@ -26,7 +26,7 @@ const SYNTHS=[
  {id:'tb303',name:'Silverbox',maker:'bass line · 1981',colour:'#e0a526',ready:true,line:'One oscillator into a squelching resonant filter, with accent, slide and tie on a 16-step pattern.'},
 ];
 const CATEGORIES=[
- {id:'vintage',name:'Vintage',description:'Experimental models for comparison with the original hardware. Sound and calibration are still being checked.',ids:['cs80','juno','prophet5','prophet08','jupiter8','obxa','minimoog','dx7']},
+ {id:'vintage',name:'Vintage',description:'Experimental models for comparison with the original hardware. Sound and calibration are still being checked.',ids:['cs80','juno','prophet5','prophet08','jupiter8','obxa','minimoog','dx7','vs','tb303']},
  {id:'diy',name:'DIY',description:'Our own synth engines, with their original recipes and a playable panel for exploring new sounds.',ids:['poly','fm','wt']},
  {id:'modelled',name:'Modelled',description:'Acoustic instruments rebuilt from physical models and measurements of real ones.',ids:['piano','iowa']},
  {id:'drums',name:'Drums',description:'Drum machines with hands-on voice controls and step sequencing.',ids:['tr808','tr909','tr707','tr606']},
@@ -38,6 +38,7 @@ export default function SynthsHome(){
    <h1>Synths</h1>
    <p>Play with a MIDI keyboard, computer keys or touch. Explore vintage models, our own synth engines and drum machines. Choose a preset bank to share a program link or download its YAML settings.</p>
   </header>
+  <a className="home-rack" href={BASE+'synths/all/'}><b>All ↗</b><span>Everything on one desk: the music generator, a mixer, sequencers and written songs, played on any of the synths. Best on a wide screen.</span></a>
   <a className="home-rack" href={BASE+'synths/ensemble/'}><b>Ensemble ↗</b><span>Hear the synths in context. Choose a progression, swap the players, and shape every part.</span></a>
   <a className="home-rack" href={BASE+'synths/modular/'}><b>System 55 modular ↗</b><span>A patchable modular synth on the Behringer System 55: oscillators, the ladder filter, envelopes and the 960 sequencer, wired with cables.</span></a>
   <a className="home-rack" href={BASE+'synths/effects/'}><b>Effects workbench ↗</b><span>Play DI-Poly through the rack on a movable desk, or control an open synth's effects remotely.</span></a>
@@ -51,6 +52,6 @@ export default function SynthsHome(){
    </li>)}
    </ul>
   </section>)}
-  <p className="home-foot"><a href={BASE+'labs/'}>Instrument labs</a> · <a href={BASE}>calmbgm</a></p>
+  <p className="home-foot"><a href={BASE+'labs/'}>Instrument labs</a> · <a href={BASE+'practice/'}>Practice</a> · <a href={BASE+'ambient/'}>Weather maker</a> · <a href={BASE}>calmbgm</a></p>
  </div>;
 }

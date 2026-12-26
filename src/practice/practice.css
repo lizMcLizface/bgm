@@ -18,6 +18,7 @@ select { background: var(--panel-2); border: 1px solid var(--line); border-radiu
 .practice { max-width: 1400px; margin: 0 auto; padding: 14px 16px 32px; }
 .pr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .pr-title h1 { margin: 0; font-size: 22px; }
+.pr-home { font-size: 13px; color: var(--muted); }
 .pr-title span { color: var(--muted); font-size: 13px; }
 .pr-io { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .pr-status { color: var(--muted); font-size: 13px; }
@@ -348,6 +349,20 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-choice.wrap em { margin-top: 6px; }
 .pr-choice.chips .pr-choice-buttons button { min-width: 38px; }
 .pr-choice.chips .pr-choice-buttons button.on { background: #ffb02e; color: #111; border-color: #ffb02e; }
+/* a phone: rows of buttons wrap, and a label stands above its buttons, so nothing is wider than the screen */
+@media (max-width: 640px) {
+    .practice { padding: 10px 10px 24px; }
+    .pr-card { padding: 14px 12px; min-width: 0; }
+    .pr-main > * { min-width: 0; }
+    .pr-tabs { flex-wrap: wrap; }
+    .pr-choice { flex-wrap: wrap; gap: 4px 0; max-width: 100%; }
+    .pr-choice em { flex-basis: 100%; }
+    .pr-choice .pr-choice-buttons { flex-wrap: wrap; row-gap: 4px; }
+    .pr-drill.rows { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .pr-prompt { font-size: 36px; }
+    .pr-songs select, .pr-songs input[type=search], .pr-file input[type=file] { max-width: 100%; min-width: 0; }
+    .pr-mutopia-list li { flex-wrap: wrap; }
+}
 .pr-toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: none; padding: 3px 0; font-size: 13px; color: var(--text); cursor: pointer; text-align: left; }
 .pr-toggle i { flex: none; width: 28px; height: 16px; border-radius: 8px; background: #4a4740; position: relative; transition: background .15s; }
 .pr-toggle i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #d8d2c4; transition: left .15s; }

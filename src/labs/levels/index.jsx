@@ -5,5 +5,6 @@ import '../labs.css';
 import './levels.css';
 import {applyTheme,storedTheme} from '../../app/theme';
 import LevelsPage from './LevelsPage';
+import PageGuard from '../../components/PageGuard.jsx';
 applyTheme(storedTheme());
-createRoot(document.getElementById('root')).render(<LevelsPage/>);
+createRoot(document.getElementById('root')).render(<PageGuard><LevelsPage/></PageGuard>);
