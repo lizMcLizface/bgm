@@ -29,9 +29,10 @@ const BEATS_PER_BAR = 4;
  * @param {() => void} props.onLearn - back to Wait for me
  * @param {(running: boolean) => void} [props.onRunning]
  * @param {(summary: object) => void} [props.onRunEnd] - the run's summary (runTiming.js summarize, plus finished and bpm)
+ * @param {object|null} [props.strum] - chords strummed on a guitar (StrumDrill.jsx) rather than keys: { listen, expect, judge, lag, tiers }
  * @param {(prompt: object|null, next: object|null) => void} props.onCue - the chord the keyboard should show, and the one after it (marked with dots)
  */
-export default function TimedRun({ top = null, settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd, band = DEFAULT_BAND, onBand }) {
+export default function TimedRun({ top = null, settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd, band = DEFAULT_BAND, onBand, strum = null, notReady = null }) {
     const [running, setRunning] = useState(false);
     const [view, setView] = useState(null); // { beat, current, next, countIn }
     const [results, setResults] = useState([]); // { item, prompt, result, label }
@@ -47,7 +48,7 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
     const stop = (finished = false) => {
         const r = run.current;
         if (!r) return;
-        r.metronome.stop(); r.band.stop(); r.unsubscribe(); cancelAnimationFrame(r.raf);
+        r.metronome.stop(); r.band.stop(); r.unsubscribe(); strum?.expect(null); cancelAnimationFrame(r.raf);
         run.current = null;
         setRunning(false); setView(null); callbacks.current.onCue(null, null);
         const sum = { ...summarize(r.all, r.metronome.beatSec), finished, bpm: r.metronome.bpm };
@@ -77,12 +78,14 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
             r.slots.push({ k: r.made, item, prompt, ...slotBeats(r.made, shape) });
             r.made++;
         };
-        for (let i = 0; i < 3; i++) addSlot();
+        for (let i = 0; i < (strum ? 5 : 3); i++) addSlot(); // a strum's check comes late, so its slot stays open longer
         // the bass plays the chord that is due
         r.band = createBand(ctx, { beatSec: metronome.beatSec, countIn: BEATS_PER_BAR, settings: () => bandRef.current,
             chordAt: (n) => { const s = r.slots.find((x) => n >= x.due && n < x.due + shape.beatsPerChord); return s ? { pcs: s.prompt.chord.pcs, start: s.due, length: shape.beatsPerChord } : null; } });
         const delay = { ...delays }; // fixed for the run
-        r.unsubscribe = stream.subscribe((e) => log.push({ type: e.type, midi: e.midi, time: heardContextTime(ctx, e.time) - (delay[e.source] || 0) / 1000 }));
+        const strums = [], lagBeats = strum ? strum.lag / metronome.beatSec : 0;
+        if (strum) r.unsubscribe = strum.listen(({ perf, judge }) => strums.push({ time: heardContextTime(ctx, perf) - (delay.guitar || 0) / 1000, judge }));
+        else r.unsubscribe = stream.subscribe((e) => log.push({ type: e.type, midi: e.midi, time: heardContextTime(ctx, e.time) - (delay[e.source] || 0) / 1000 }));
         metronome.start();
         run.current = r;
         setResults([]); setSummary(null); setRunning(true); callbacks.current.onRunning?.(true);
@@ -92,9 +95,10 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
             if (run.current !== r) return;
             const now = heardContextTime(ctx), beat = metronome.beatAt(now);
             // judge every slot that has closed
-            while (r.slots.length && beat >= r.slots[0].end) {
+            while (r.slots.length && beat >= r.slots[0].end + lagBeats) {
                 const s = r.slots.shift(), t = metronome.timeOfBeat;
-                const result = judgeChordSlot(s.prompt.target, log.between(t(s.start), t(s.end)), { due: t(s.due), beatSec: metronome.beatSec, carried: log.heldAt(t(s.start)) });
+                const inSlot = strums.filter((x) => x.time >= t(s.start) && x.time < t(s.end)).map((x) => ({ time: x.time, ok: x.judge(s.prompt).ok }));
+                const result = strum ? strum.judge(inSlot, { due: t(s.due), beatSec: metronome.beatSec }) : judgeChordSlot(s.prompt.target, log.between(t(s.start), t(s.end)), { due: t(s.due), beatSec: metronome.beatSec, carried: log.heldAt(t(s.start)) });
                 r.all.push(result);
                 callbacks.current.onAnswer(s.item, result);
                 setResults((list) => [{ k: s.k, prompt: s.prompt, result, label: describeTiming(result, metronome.beatSec) }, ...list].slice(0, 8));
@@ -102,6 +106,9 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                 addSlot();
             }
             if (!r.slots.length) { stop(true); return; }
+            // the check listens for the chord whose slot this is
+            const slot = strum && r.slots.find((s) => beat >= s.start && beat < s.end);
+            if (slot && r.expected !== slot) { r.expected = slot; strum.expect(slot.prompt); }
             // the latest chord whose lead-in has begun; the one after it is "next"
             const begun = r.slots.filter((s) => beat >= s.due - lead);
             const current = begun[begun.length - 1] ?? null;
@@ -134,27 +141,27 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                 </div>
                 {view.current
                     ? <>
-                        <div className="pr-tierline">{TIERS[view.current.prompt.tier].label}{view.current.prompt.cue.inversion ? ` · ${view.current.prompt.cue.inversion}` : ''}</div>
+                        <div className="pr-tierline">{(strum?.tiers ?? TIERS)[view.current.prompt.tier].label}{view.current.prompt.cue.inversion ? ` · ${view.current.prompt.cue.inversion}` : ''}</div>
                         <div className={`pr-prompt${view.current.prompt.cue.title.length > 22 ? ' long' : ''}`}>{view.current.prompt.cue.title}</div>
                         {view.current.prompt.cue.text && <div className="pr-sub">{view.current.prompt.cue.text}</div>}
                         {view.current.prompt.cue.hands && <div className="pr-sub pr-hands">{view.current.prompt.cue.hands}</div>}
                     </>
                     : <div className="pr-prompt long">Get ready</div>}
-                {view.next && <div className="pr-next">next {view.next.prompt.tier <= 2
+                {view.next && <div className="pr-next">next {!strum && view.next.prompt.tier <= 2
                     ? <>marked with <span className="pr-nextdot" /> on the keys</>
                     : <><b>{view.next.prompt.cue.title}</b>{view.next.prompt.cue.text ? ` ${view.next.prompt.cue.text}` : ''}</>}</div>}
-                <div className="pr-how"><b>On the beat</b><span>Strike all the chord's notes together on the beat it is due. A note held over from the last chord counts.</span></div>
+                <div className="pr-how"><b>On the beat</b><span>{strum ? 'Strum the grip on the beat it is due, once, and let it ring.' : "Strike all the chord's notes together on the beat it is due. A note held over from the last chord counts."}</span></div>
             </>}
 
             {!running && !summary && <>
                 <div className="pr-prompt long">Chords on the beat</div>
                 <div className="pr-ready">
-                    {!settings.learnedOnly ? <>Every chord of the drill comes round, each shown at its own level: the new ones with their keys lit.</>
+                    {notReady ?? (!settings.learnedOnly ? <>Every chord of the drill comes round, each shown at its own level: the new ones with their keys lit.</>
                         : ready === 0 ? <>No chord of this drill is learned yet. Learn them first in <button className="small" onClick={onLearn}>Wait for me</button>, or untick "only learned chords".</>
-                        : <>{ready} of {total} chords are learned well enough for the metronome{ready < total ? <>; the other {total - ready} stay in <button className="small" onClick={onLearn}>Wait for me</button> until they are past the lit-keys level</> : ''}.</>}
+                        : <>{ready} of {total} chords are learned well enough for the metronome{ready < total ? <>; the other {total - ready} stay in <button className="small" onClick={onLearn}>Wait for me</button> until they are past the lit-keys level</> : ''}.</>)}
                     {' '}<Toggle on={!!settings.learnedOnly} onChange={(v) => onSettings({ learnedOnly: v })} title="On: only chords already past the lit-keys level in Wait for me come round. Off: all of them">only learned chords</Toggle>
                 </div>
-                <div className="pr-help">After a bar of count-in, a chord is due every {settings.beatsPerChord} beat{settings.beatsPerChord > 1 ? 's' : ''}. Each one is judged on its notes, on how close to the beat it lands, and on how tightly its notes are struck together. The next chord is always shown underneath.</div>
+                <div className="pr-help">After a bar of count-in, a chord is due every {settings.beatsPerChord} beat{settings.beatsPerChord > 1 ? 's' : ''}. Each one is judged on its notes{strum ? ' and' : ','} on how close to the beat it lands{strum ? '' : ', and on how tightly its notes are struck together'}. The next chord is always shown underneath.</div>
             </>}
 
             {!running && summary && <RunSummary summary={summary} />}
@@ -176,7 +183,7 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                     <b>{settings.bpm}</b> bpm
                     <button onClick={() => bpmStep(5)} disabled={running} aria-label="Faster">+</button>
                 </span>
-                <Choice label="Chord every" value={settings.beatsPerChord} disabled={running} options={[1, 2, 4, 8].map((n) => [n, `${n} beat${n > 1 ? 's' : ''}`])} onChange={(v) => onSettings({ beatsPerChord: v })} />
+                <Choice label="Chord every" value={settings.beatsPerChord} disabled={running} options={(strum ? [2, 4, 8] : [1, 2, 4, 8]).map((n) => [n, `${n} beat${n > 1 ? 's' : ''}`])} onChange={(v) => onSettings({ beatsPerChord: v })} />
                 <Choice label="Run" value={settings.runLength} disabled={running} options={[[8, '8'], [16, '16'], [32, '32'], [0, 'Until stopped']]} onChange={(v) => onSettings({ runLength: v })} />
                 <Toggle on={!!settings.click} onChange={(v) => onSettings({ click: v })}>Click</Toggle>
             </div>
@@ -196,7 +203,7 @@ function RunSummary({ summary: s }) {
                 <div><dt>on the beat</dt><dd>{s.onBeat} ({pct(s.onBeat)})</dd></div>
                 <div><dt>missed</dt><dd>{s.missed}</dd></div>
                 <div><dt>timing</dt><dd>{s.meanOffsetMs === null ? '–' : `${s.tendency}, ${s.meanOffsetMs > 0 ? '+' : ''}${s.meanOffsetMs} ms on average`}</dd></div>
-                <div><dt>chord spread</dt><dd>{s.meanSpreadMs === null ? '–' : `${s.meanSpreadMs} ms first to last note`}</dd></div>
+                {s.meanSpreadMs !== null && <div><dt>chord spread</dt><dd>{s.meanSpreadMs === null ? '–' : `${s.meanSpreadMs} ms first to last note`}</dd></div>}
             </dl>
             <p className="pr-help">{s.clean === s.count ? `Every chord clean at ${s.bpm} bpm: try 5 bpm faster.` : s.clean / s.count < 0.6 ? `Fewer than 6 in 10 clean: try 5 bpm slower, or fewer chords.` : 'Again at this tempo until every chord is clean.'}</p>
         </div>

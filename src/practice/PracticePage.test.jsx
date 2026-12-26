@@ -104,3 +104,29 @@ describe('play along', () => {
         expect(box.querySelector('.jam')).toBeNull();
     });
 });
+
+describe('strummed chords', () => {
+    it('shows the grip on the neck, and gives less at each level', async () => {
+        open({ kind: 'chords' });
+        await click('Guitar');
+        expect(title()).toBe('C');
+        expect(box.querySelector('.pr-frets').textContent).toBe('x 3 2 0 1 0');
+        expect(box.querySelectorAll('.pr-neck .fb-mark')).toHaveLength(5);
+        await click('Chord symbol');
+        expect(box.querySelectorAll('.pr-neck .fb-mark')).toHaveLength(0);
+        await click('Skip');
+        expect(title()).toBe('Dm');
+        await click('Piano');
+        expect(box.querySelector('.pr-neck')).toBeNull();
+    });
+    it('goes round a progression, and through a session', async () => {
+        open({ kind: 'chords', order: 'progression', progression: 'ii-V-I', gt: { on: true } });
+        const seen = [title()];
+        for (let i = 0; i < 3; i++) { await click('Skip'); seen.push(title()); }
+        expect(seen).toEqual(['Dm', 'G', 'C', 'Dm']);
+        await click('5 min');
+        expect(part()).toBe('Learn');
+        await click('On to the close');
+        expect(box.textContent).toMatch(/triads on guitar/);
+    });
+});

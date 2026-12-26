@@ -169,7 +169,7 @@ export const PROGRESSION_PRACTICE = [
 const meanFret = (grip) => grip.reduce((a, p) => a + p.fret, 0) / grip.length;
 
 /** Every grip a chord could take: each shape that has it, at its own place and an octave up where that fits. */
-function gripChoices({ neck, root, quality, instrument }) {
+export function gripChoices({ neck, root, quality, instrument }) {
     return shapesFor(quality, instrument).flatMap((shape) => [0, 1].map((octave) => ({ shape, grip: chordGrip({ neck, root, quality, shape, octave }) })))
         .filter((c) => c.grip.length)
         .filter((c, i, all) => all.findIndex((d) => d.shape === c.shape && meanFret(d.grip) === meanFret(c.grip)) === i);

@@ -28,7 +28,7 @@ export const BLOCKS = {
 };
 
 /** What a session asks for, by drill: one of them in words. */
-export const SESSION_ITEM = { chords: 'chord', intervals: 'interval', scales: 'pattern' };
+export const SESSION_ITEM = { chords: 'chord', strums: 'chord', intervals: 'interval', scales: 'pattern' };
 
 /**
  * The blocks of a session. A block with nothing to do gives its time to learn: no recall before any chord has been
