@@ -1,15 +1,18 @@
 // Scales and patterns (docs/PIANO_PRACTICE_PLAN.md phase 1). The player picks patterns (straight up and down,
-// in thirds, groups of three or four, arpeggios), the range (one or two octaves) and the hands (right,
+// in thirds, groups of three or four, arpeggios), the direction (motions.js), the range (one or two octaves) and the hands (right,
 // left, both an octave apart, or contrary motion). Pure parts: the note sequence, items, prompts on the scale
 // reading of the cue ladder, the judge, and an evenness measure of a clean run.
 //
 // An ITEM is one pattern in one key (`sc|Major-1|2|thirds|1|right`), with its own record.
 // A STEP is what sounds at once: one note, or one per hand.
+// Guitar and bass items and prompts come from frets.js and go through the same judge, words and staff.
 
 import { scaleById, scaleSemitones } from '../app/theory';
 import { keyName, keyboardNames, describeChord, INVERSIONS } from './chords';
 import { fingerSteps, crossings } from './fingering';
 import { fingerHandSteps } from './songs/songFingering';
+import { DIRECTIONS, rise, fall, inDirection } from './motions';
+import { DEFAULT_FRET, FRET_TIERS, INPUT_LAG, fretItems, makeFretPrompt, fretCue, fretMove, pathText } from './frets';
 
 // The scale reading of the ladder (section 2): lit keys, the scale in one octave, note names, the name only.
 export const SC_TIERS = [
@@ -21,25 +24,25 @@ export const SC_TIERS = [
 export const SC_MAX = SC_TIERS.length - 1;
 
 export const PATTERNS = {
-    scale: { label: 'Up and down', text: 'The scale straight up and back down.' },
-    thirds: { label: 'In thirds', text: 'Pairs a third apart, stepping up: C E, D F, E G … then the same coming down.' },
-    groups3: { label: 'Groups of 3', text: 'Three notes up from each scale note: C D E, D E F … then the same coming down.' },
-    groups4: { label: 'Groups of 4', text: 'Four notes up from each scale note: C D E F, D E F G … then the same coming down.' },
-    arpeggio: { label: 'Arpeggios', text: 'A chord of the key broken into single notes, up through the range and back down.' },
+    scale: { label: 'Straight', text: 'The scale note by note.' },
+    thirds: { label: 'In thirds', text: 'Pairs a third apart, stepping up: C E, D F, E G …' },
+    groups3: { label: 'Groups of 3', text: 'Three notes up from each scale note: C D E, D E F …' },
+    groups4: { label: 'Groups of 4', text: 'Four notes up from each scale note: C D E F, D E F G …' },
+    arpeggio: { label: 'Arpeggios', text: 'A chord of the key broken into single notes.' },
 };
 
 // Arpeggios (user, 2026-12-15: "only the tonic chord up and down?"): which chords of the key, triads or
 // sevenths, from the root or an inversion, and the shape the notes are played in.
 export const ARP_DEGREES = { I: { label: 'I', list: [0] }, primary: { label: 'I IV V', list: [0, 3, 4] }, all: { label: 'Every degree', list: [0, 1, 2, 3, 4, 5, 6] } };
 export const ARP_SHAPES = {
-    straight: { label: 'Straight', text: 'up through the range and back down' },
-    broken: { label: 'Broken', text: 'in threes, one chord note further each time (C E G, E G C …), up and back' },
-    alberti: { label: 'Alberti', text: 'low, high, middle, high (C G E G, E C G C …), the classical accompaniment, up and back' },
+    straight: { label: 'Straight', text: 'through the range' },
+    broken: { label: 'Broken', text: 'in threes, one chord note further each time (C E G, E G C …)' },
+    alberti: { label: 'Alberti', text: 'low, high, middle, high (C G E G, E C G C …), the classical accompaniment' },
 };
 export const DEFAULT_ARP = { degrees: 'I', chord: 3, inv: 0, shape: 'straight' };
 
 /** Degrees (from the key note) of one arpeggio: chord on `degree` (0-based), 3 or 4 notes, from inversion inv. */
-export function arpeggioDegrees({ degree = 0, chord = 3, inv = 0, shape = 'straight' } = {}, octaves = 1) {
+export function arpeggioDegrees({ degree = 0, chord = 3, inv = 0, shape = 'straight' } = {}, octaves = 1, dir = 'updown') {
     const base = [0, 2, 4, 6].slice(0, chord).map((t) => t + degree);
     const tones = [...base.slice(inv), ...base.slice(0, inv).map((t) => t + 7)];
     const up = [];
@@ -47,12 +50,12 @@ export function arpeggioDegrees({ degree = 0, chord = 3, inv = 0, shape = 'strai
     up.push(tones[0] + 7 * octaves);
     const n = up.length;
     if (shape === 'broken' || shape === 'alberti') {
-        const rise = [], fall = [];
-        for (let j = 0; j + 2 < n; j++) rise.push(...(shape === 'broken' ? [up[j], up[j + 1], up[j + 2]] : [up[j], up[j + 2], up[j + 1], up[j + 2]]));
-        for (let j = n - 1; j - 2 >= 0; j--) fall.push(...(shape === 'broken' ? [up[j], up[j - 1], up[j - 2]] : [up[j], up[j - 2], up[j - 1], up[j - 2]]));
-        return [...rise, ...(fall[0] === rise[rise.length - 1] ? fall.slice(1) : fall)];
+        const there = [], back = [];
+        for (let j = 0; j + 2 < n; j++) there.push(...(shape === 'broken' ? [up[j], up[j + 1], up[j + 2]] : [up[j], up[j + 2], up[j + 1], up[j + 2]]));
+        for (let j = n - 1; j - 2 >= 0; j--) back.push(...(shape === 'broken' ? [up[j], up[j - 1], up[j - 2]] : [up[j], up[j - 2], up[j - 1], up[j - 2]]));
+        return inDirection(there, back, dir);
     }
-    return [...up, ...up.slice(0, -1).reverse()];
+    return inDirection(up, [...up].reverse(), dir);
 }
 
 /** How the notes of a pattern group: the run's natural chunks, for writing it out. */
@@ -75,33 +78,17 @@ export const HANDS = {
     both: 'Hands together, an octave apart',
     contrary: 'Contrary motion: the hands move apart and back',
 };
-export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', startTier: 0, fingers: true, arp: DEFAULT_ARP,
-    play: 'wait', timed: { notesPerBeat: 2, start: 60, target: 100, click: true, climb: true, repeat: true } };
+export const DEFAULT_SC = { patterns: ['scale'], octaves: 1, hands: 'right', dir: 'updown', startTier: 0, fingers: true, arp: DEFAULT_ARP, instrument: 'piano', fret: DEFAULT_FRET,
+    play: 'wait', timed: { notesPerBeat: 2, start: 60, target: 100, click: true, gaps: false, climb: true, repeat: true } };
 
 /**
- * Scale degrees of a pattern over `octaves` octaves (0 is the key note, 7 the octave above), up and back down,
- * ending on the key note. A note is never repeated straight after itself where the way up turns.
+ * Scale degrees of a pattern over `octaves` octaves (0 is the key note, 7 the octave above), in a direction
+ * (motions.js). A note is never repeated straight after itself where the run turns.
  */
-export function patternDegrees(pattern, octaves, arp = null) {
-    const n = 7 * octaves;
-    const groups = (size) => {
-        const up = [], down = [];
-        for (let d = 0; d <= n - size + 1; d++) for (let k = 0; k < size; k++) up.push(d + k);
-        for (let d = n; d >= size - 1; d--) for (let k = 0; k < size; k++) down.push(d - k);
-        return [...up, ...(down[0] === up[up.length - 1] ? down.slice(1) : down)];
-    };
-    switch (pattern) {
-        case 'thirds': {
-            const up = [], down = [];
-            for (let d = 0; d <= n - 2; d++) up.push(d, d + 2);
-            for (let d = n; d >= 2; d--) down.push(d, d - 2);
-            return [...up, ...down.slice(1)];
-        }
-        case 'groups3': return groups(3);
-        case 'groups4': return groups(4);
-        case 'arpeggio': return arpeggioDegrees(arp ?? {}, octaves);
-        default: return [...Array(n + 1).keys(), ...[...Array(n).keys()].reverse()];
-    }
+export function patternDegrees(pattern, octaves, arp = null, dir = 'updown') {
+    if (pattern === 'arpeggio') return arpeggioDegrees(arp ?? {}, octaves, dir);
+    const degrees = [...Array(7 * octaves + 1).keys()], sequence = pattern === 'scale' ? 'straight' : pattern;
+    return inDirection(rise(degrees, sequence), fall(degrees, sequence), dir);
 }
 
 /** Semitones above the key note of a scale degree (degrees past 6 go up an octave, negative ones down). */
@@ -117,9 +104,9 @@ export const startKeys = (tonic) => ({ right: 60 + tonic, left: 48 + tonic });
  * The steps of an item: each an array of keys sounding together (left hand first when both play).
  * @returns {number[][]}
  */
-export function scaleSteps({ tonic, scaleId, pattern, octaves, hands, arp = null }) {
+export function scaleSteps({ tonic, scaleId, pattern, octaves, hands, arp = null, dir = 'updown' }) {
     const semis = scaleSemitones(scaleById(scaleId).intervals), start = startKeys(tonic);
-    return patternDegrees(pattern, hands === 'contrary' ? 1 : octaves, arp).map((d) => {
+    return patternDegrees(pattern, hands === 'contrary' ? 1 : octaves, arp, dir).map((d) => {
         const r = start.right + degreeSemis(semis, d);
         if (hands === 'right') return [r];
         if (hands === 'left') return [start.left + degreeSemis(semis, d)];
@@ -128,33 +115,45 @@ export function scaleSteps({ tonic, scaleId, pattern, octaves, hands, arp = null
     });
 }
 
-// the plain tonic arpeggio keeps the id it always had, so its record carries on
-export const scaleItemId = ({ scaleId, tonic, pattern, octaves, hands, arp }) => `sc|${scaleId}|${tonic}|${pattern}${pattern === 'arpeggio' ? arpCode(arp) : ''}|${octaves}|${hands}`;
+// the plain tonic arpeggio, and every run up and down, keep the ids they always had, so their records carry on
+export const scaleItemId = ({ scaleId, tonic, pattern, octaves, hands, arp, dir }) => `sc|${scaleId}|${tonic}|${pattern}${pattern === 'arpeggio' ? arpCode(arp) : ''}|${octaves}|${hands}${dir && dir !== 'updown' ? `|${dir}` : ''}`;
+
+/** Whether an item, or the drill's settings, are for guitar or bass. */
+export const isFret = (x) => x.instrument === 'guitar' || x.instrument === 'bass';
+/** The help levels as they read on the instrument. */
+export const tiersFor = (x) => (isFret(x) ? FRET_TIERS : SC_TIERS);
+/** Seconds a source's notes may come late or be corrected. */
+export const inputLag = (x) => INPUT_LAG[x.instrument] ?? 0;
 
 /** The items a setting asks for: each picked pattern in each key (one key, or all twelve round the fifths); arpeggios once per chord asked for. */
 export function scaleItems(settings, { tonics, scaleId }) {
     const octaves = octavesFor(settings), a = { ...DEFAULT_ARP, ...settings.arp };
+    if (isFret(settings)) return fretItems({ ...settings, arp: a }, { tonics, scaleId, patterns: Object.keys(PATTERNS).filter((p) => settings.patterns.includes(p)), degrees: ARP_DEGREES[a.degrees].list });
+    const dir = settings.dir && settings.dir !== 'updown' ? { dir: settings.dir } : {};
     return tonics.flatMap((tonic) => Object.keys(PATTERNS).filter((p) => settings.patterns.includes(p)).flatMap((pattern) => {
         const arps = pattern === 'arpeggio' ? ARP_DEGREES[a.degrees].list.map((degree) => ({ degree, chord: a.chord, inv: Math.min(a.inv, a.chord - 1), shape: a.shape })) : [null];
         return arps.map((arp) => {
-            const item = { kind: 'scale', tonic, scaleId, pattern, octaves, hands: settings.hands, ...(arp ? { arp } : {}) };
+            const item = { kind: 'scale', tonic, scaleId, pattern, octaves, hands: settings.hands, ...(arp ? { arp } : {}), ...dir };
             return { ...item, id: scaleItemId(item) };
         });
     }));
 }
 
 /** The chord an arpeggio item breaks: { numeral, symbol, names } */
-export const arpChord = (item) => describeChord({ tonic: item.tonic, scaleId: item.scaleId, degree: (item.arp?.degree ?? 0) + 1, size: item.arp?.chord ?? 3 });
+export const arpChord = (item) => describeChord({ tonic: item.tonic, scaleId: item.scaleId, degree: (item.arp?.degree ?? item.degree ?? 0) + 1, size: item.arp?.chord ?? item.size ?? 3 });
 
 /** The pattern's short name for this item: "Groups of 3", "ii⁷ broken" */
 export function patternLabel(item) {
-    if (item.pattern !== 'arpeggio') return PATTERNS[item.pattern].label;
+    if (isFret(item)) return `${item.pattern === 'arpeggio' ? `${arpChord(item).numeral} arpeggio` : PATTERNS[item.pattern].label}, ${pathText(item)}`;
+    const way = item.dir ? `, ${DIRECTIONS[item.dir].label.toLowerCase()}` : '';
+    if (item.pattern !== 'arpeggio') return `${PATTERNS[item.pattern].label}${way}`;
     const a = item.arp ?? DEFAULT_ARP, c = arpChord(item);
-    return [`${c.numeral} arpeggio`, a.inv ? `${INVERSIONS[a.inv].replace(' inversion', ' inv.')}` : '', a.shape !== 'straight' ? ARP_SHAPES[a.shape].label.toLowerCase() : ''].filter(Boolean).join(', ');
+    return [`${c.numeral} arpeggio`, a.inv ? `${INVERSIONS[a.inv].replace(' inversion', ' inv.')}` : '', a.shape !== 'straight' ? ARP_SHAPES[a.shape].label.toLowerCase() : ''].filter(Boolean).join(', ') + way;
 }
 
 /** "C major, in thirds"; "C major: arpeggio on ii (Dm), 1st inversion, broken" */
 export function scaleTitle(item) {
+    if (isFret(item)) return `${keyName(item.tonic, item.scaleId)}: ${patternLabel(item)}`;
     if (item.pattern === 'arpeggio') {
         const a = item.arp ?? DEFAULT_ARP, c = arpChord(item);
         const extra = [a.inv ? INVERSIONS[a.inv] : '', a.shape !== 'straight' ? ARP_SHAPES[a.shape].label.toLowerCase() : ''].filter(Boolean).join(', ');
@@ -167,6 +166,7 @@ export function scaleTitle(item) {
 /** What to play, in words, for the card. */
 function howText(item) {
     if (item.pattern !== 'arpeggio') return PATTERNS[item.pattern];
+    if (isFret(item)) { const c = arpChord(item); return { label: 'Arpeggio', text: `The notes of the ${c.numeral} chord (${c.symbol}: ${c.names.join(' ')}) one at a time, wherever they fall in the shape.` }; }
     const a = item.arp ?? DEFAULT_ARP, c = arpChord(item), names = [...c.names.slice(a.inv), ...c.names.slice(0, a.inv)];
     return { label: 'Arpeggio', text: `The ${c.numeral} chord (${c.symbol}: ${c.names.join(' ')}) one note at a time${a.inv ? `, starting from its ${['', '3rd', '5th', '7th'][a.inv]} (${names[0]})` : ''}, ${ARP_SHAPES[a.shape].text}.` };
 }
@@ -176,15 +176,16 @@ function howText(item) {
  * @returns {{ item, tier, steps: number[][], names: string[], scaleNotes: string[], cue: object, target: object }}
  */
 export function makeScalePrompt(item, tier, { fingers: showFingers = true } = {}) {
-    const t = SC_TIERS[Math.max(0, Math.min(SC_MAX, tier))];
+    if (isFret(item)) return makeFretPrompt(item, tier, { label: item.pattern === 'arpeggio' ? `${arpChord(item).symbol} arpeggio` : PATTERNS[item.pattern].label.toLowerCase(), how: howText(item) });
+    const t = SC_TIERS[Math.max(0, Math.min(SC_MAX, tier))], dir = item.dir ?? 'updown';
     const steps = scaleSteps(item), names = keyboardNames(item.tonic, item.scaleId);
     // worked out for this key, mode, pattern and hand (fingering.js); patterns keep to the plain scale's fingers
     const fingering = item.pattern === 'arpeggio' && item.arp?.shape && item.arp.shape !== 'straight'
         ? leapFingering(steps, item.hands) // broken chords leap: the song fingering's hand-position model suits them
-        : fingerSteps(steps, item.hands, item.hands === 'contrary' ? 1 : item.octaves, item.pattern === 'scale' ? null : scaleSteps({ ...item, pattern: 'scale' }));
+        : fingerSteps(steps, item.hands, item.hands === 'contrary' ? 1 : item.octaves, item.pattern === 'scale' && !item.dir ? null : scaleSteps({ ...item, pattern: 'scale', dir: 'updown' }));
     const semis = scaleSemitones(scaleById(item.scaleId).intervals), start = startKeys(item.tonic);
     const scaleNotes = semis.map((s) => names[(item.tonic + s) % 12]);
-    const range = `${item.octaves} octave${item.octaves > 1 ? 's' : ''} up and down`;
+    const range = `${item.octaves} octave${item.octaves > 1 ? 's' : ''} ${DIRECTIONS[dir].text}`;
     const cue = { exact: [], outline: [], dim: [], root: [], fingers: {}, chordRoot: item.tonic, tonic: item.tonic,
         title: scaleTitle(item), text: `${range} · ${HANDS[item.hands].toLowerCase()} · ${steps.length} ${item.hands === 'right' || item.hands === 'left' ? 'notes' : 'steps'}`,
         help: t.help, how: howText(item) };
@@ -250,6 +251,7 @@ export function liveCue(prompt, attempt) {
 
 /** The same, for a run that has got to step `at` (against the metronome the clock says where that is). */
 export function cueAt(prompt, at) {
+    if (prompt.places) return { ...prompt.cue, fret: fretCue(prompt, at) };
     if (prompt.tier !== 0) return prompt.cue;
     const next = prompt.steps[at] ?? [];
     const rest = [...new Set(prompt.steps.slice(at + 1).flat())].filter((m) => !next.includes(m));
@@ -287,7 +289,16 @@ export const progress = (a) => a.cands.reduce((best, c) => (!best || c.step > be
  * step it came at, the keys that step wanted); onsets: [time] the first key of each step.
  */
 export function scaleStep(attempt, event) {
-    if (attempt.result || event.type !== 'on') return attempt;
+    if (attempt.result) return attempt;
+    // the note just reported never was one (noteStream.js cancel): back to before it
+    if (event.type === 'cancel') return attempt.before && attempt.played[attempt.played.length - 1] === event.midi ? attempt.before : attempt;
+    if (event.type !== 'on') return attempt;
+    const before = { ...attempt, before: null };
+    const next = stepOn(attempt, event);
+    return { ...next, before };
+}
+
+function stepOn(attempt, event) {
     const { steps } = attempt.target;
     const played = [...attempt.played, event.midi];
     const before = progress(attempt);
@@ -379,6 +390,7 @@ export function beatFraction(x) {
 
 /** ", where the thumb passes under" when a hand crosses at step i, else '' */
 function crossingAt(prompt, i) {
+    if (prompt.places) return fretMove(prompt, i);
     if (!prompt.fingering) return '';
     for (const line of fingeringLine(prompt, { whole: true })) {
         if (!line.fingers[i]?.cross) continue;
@@ -466,15 +478,18 @@ export function keyFifthsFor(tonic, scaleId) {
  * @returns {{ song: object, fingers: Map<string, Record<number, number>>, startOf: (i: number) => number }}
  */
 export function scaleSong(prompt) {
-    const len = 0.5, notes = [], fingers = new Map();
+    const len = 0.5, notes = [], fingers = new Map(), fret = prompt.places ? prompt.item.instrument : null;
+    // guitar and bass are written an octave above where they sound; the tab goes by the same start times
+    const tab = fret ? { strings: prompt.neck.strings.length, places: new Map(prompt.places.map((p, i) => [i * len, p])) } : null;
     prompt.steps.forEach((st, i) => {
-        const hands = st.length > 1 ? ['left', 'right'] : [prompt.fingering?.right ? 'right' : 'left'];
+        const hands = fret ? [fret === 'bass' ? 'left' : 'right'] : st.length > 1 ? ['left', 'right'] : [prompt.fingering?.right ? 'right' : 'left'];
+        const dur = i === prompt.steps.length - 1 && (i + 1) % 8 ? 1 : len; // the last note longer, unless it ends the bar
         st.forEach((m, k) => {
-            notes.push({ midi: m, start: i * len, dur: i === prompt.steps.length - 1 ? 1 : len, hand: hands[k] });
+            notes.push({ midi: fret ? m + 12 : m, start: i * len, dur, hand: hands[k] });
             const f = prompt.fingering?.[hands[k]]?.[i];
             if (f) { const key = `${hands[k]}:${Math.round(i * len * 1e4) / 1e4}`; fingers.set(key, { ...(fingers.get(key) ?? {}), [m]: f }); }
         });
     });
     const song = { id: `run:${prompt.item.id}`, title: prompt.cue.title, bpm: 90, beats: 4, unit: 4, pickup: 0, keyFifths: keyFifthsFor(prompt.item.tonic, prompt.item.scaleId), notes };
-    return { song, fingers, startOf: (i) => i * len };
+    return { song, fingers, tab, startOf: (i) => i * len };
 }

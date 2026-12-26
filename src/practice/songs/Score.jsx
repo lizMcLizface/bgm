@@ -23,16 +23,16 @@ const STAFF_GAP = 80, SYSTEM = 200, MIN_BAR = 170, LEAD = 90;
  * Draws the song; returns a map from a chord's start (quarter notes) to its SVG elements.
  * @param {HTMLElement} box
  */
-export async function drawScore(box, song, width, { hands = 'both', muted = true, fingers = null, staves: shown = ['right', 'left'] } = {}) {
+export async function drawScore(box, song, width, { hands = 'both', muted = true, fingers = null, staves: shown = ['right', 'left'], tab = null } = {}) {
     const VF = await loadVexFlow();
-    const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet, FretHandFinger, Modifier } = VF;
+    const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet, FretHandFinger, Modifier, TabStave, TabNote, GhostNote } = VF;
     box.innerHTML = '';
     const bars = layoutSong(song), spec = keySpec(song.keyFifths ?? 0);
     const perLine = Math.max(1, Math.floor((width - 20 - LEAD) / MIN_BAR));
     const lines = Math.ceil(bars.length / perLine);
     const renderer = new Renderer(box, Renderer.Backends.SVG);
     // one staff (a scale for one hand) or the grand staff
-    const system = shown.length === 2 ? SYSTEM : 120;
+    const staffRoom = shown.length === 2 ? SYSTEM : tab?.alone ? 0 : 120, system = staffRoom + (tab ? 26 + tab.strings * 13 + 30 : 0);
     renderer.resize(width, lines * system + 10);
     const ctx = renderer.getContext();
     const marks = new Map();
@@ -51,8 +51,20 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                     st.addClef(hand === 'right' ? 'treble' : 'bass').addKeySignature(spec);
                     if (line === 0) st.addTimeSignature(`${song.beats}/${song.unit}`);
                 }
-                st.setContext(ctx).draw();
+                if (!tab?.alone) st.setContext(ctx).draw();
+                else st.setContext(ctx);
             });
+            // the tab staff, its notes starting level with the staff's
+            let tabStave = null;
+            if (tab) {
+                tabStave = new TabStave(x, y + staffRoom - (tab.alone ? 20 : 30), w, { numLines: tab.strings });
+                if (k === 0) tabStave.addClef('tab');
+                tabStave.setContext(ctx);
+                const from = Math.max(staves[shown[0]].getNoteStartX(), tabStave.getNoteStartX());
+                staves[shown[0]].setNoteStartX(from); tabStave.setNoteStartX(from);
+                tabStave.draw();
+                if (!tab.alone) for (const side of k === 0 ? ['singleLeft', 'singleRight'] : ['singleRight']) new StaveConnector(staves[shown[0]], tabStave).setType(side).setContext(ctx).draw();
+            }
             if (shown.length === 2) {
                 if (k === 0) {
                     new StaveConnector(staves.right, staves.left).setType('brace').setContext(ctx).draw();
@@ -90,9 +102,31 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                 drawn[hand] = { notes, items, voice };
             }
             Accidental.applyAccidentals(voices, spec);
+            const tabNotes = tab ? bar.staves[shown[0]].map((it) => {
+                const p = !it.rest && !it.tieIn ? tab.places.get(it.source) : null, duration = it.code;
+                const n = p ? new TabNote({ positions: [{ str: tab.strings - p.string, fret: p.fret }], duration }) : new GhostNote({ duration });
+                if (it.dots) Dot.buildAndAttach([n], { all: true });
+                return n;
+            }) : null;
+            const tabVoice = tabNotes ? new Voice({ numBeats: song.beats, beatValue: song.unit }).setStrict(false).addTickables(tabNotes) : null;
             const fmt = new Formatter();
-            voices.forEach((v) => fmt.joinVoices([v]));
-            fmt.formatToStave(voices, staves[shown[0]]);
+            const all = tabVoice ? [...voices, tabVoice] : voices;
+            all.forEach((v) => fmt.joinVoices([v]));
+            fmt.formatToStave(all, staves[shown[0]]);
+            const mark = (note, it, hand) => {
+                const el = note.getSVGElement();
+                if (!el) return;
+                el.setAttribute('data-start', String(it.source));
+                el.classList.add(`sc-${hand}`);
+                if (muted && hands !== 'both' && hands !== hand) el.classList.add('sc-other');
+                const list = marks.get(it.source) ?? [];
+                list.push(el); marks.set(it.source, list);
+            };
+            if (tabVoice) {
+                tabVoice.draw(ctx, tabStave);
+                bar.staves[shown[0]].forEach((it, i) => { if (!it.rest && !it.tieIn) mark(tabNotes[i], it, 'tab'); });
+                if (tab.alone) { x += w; return; }
+            }
             for (const hand of shown) {
                 const { notes, items, voice } = drawn[hand];
                 const beams = Beam.generateBeams(notes.filter((n, i) => !items[i].rest && !items[i].triplet));
@@ -107,16 +141,7 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                             new StaveTie({ firstNote: from.note, lastNote: notes[i], firstIndexes: idx, lastIndexes: idx }).setContext(ctx).draw();
                         }
                     }
-                    if (!it.rest && !it.tieIn) {
-                        const el = notes[i].getSVGElement();
-                        if (el) {
-                            el.setAttribute('data-start', String(it.source));
-                            el.classList.add(`sc-${hand}`);
-                            if (muted && hands !== 'both' && hands !== hand) el.classList.add('sc-other');
-                            const list = marks.get(it.source) ?? [];
-                            list.push(el); marks.set(it.source, list);
-                        }
-                    }
+                    if (!it.rest && !it.tieIn) mark(notes[i], it, hand);
                 });
                 const last = items[items.length - 1];
                 pending[hand] = last && last.tieOut ? { note: notes[notes.length - 1], it: last } : null;
@@ -136,9 +161,11 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
  * @param {'right'|'left'|'both'} props.hands - the other hand is drawn grey
  * @param {Map<string, Record<number, number>>|null} [props.fingers] - fingerSong's fingering, shown for the hands played
  * @param {Set<number>|null} [props.other] - starts drawn faint: what comes after (the next interval or chord)
+ * @param {{ strings: number, places: Map<number, { string: number, fret: number }>, alone?: boolean }|null} [props.tab] - a tab staff
+ *   under a single staff (alone: in its place): string (0 the lowest) and fret by start
  * @param {string[]|null} [props.staves] - ['right'] or ['left'] for one staff; the grand staff otherwise
  */
-export default function Score({ song, at, missed, hands, fingers = null, staves = null, other = null }) {
+export default function Score({ song, at, missed, hands, fingers = null, staves = null, other = null, tab = null }) {
     const box = useRef(null), marks = useRef(new Map());
     const [width, setWidth] = useState(0);
     const [ready, setReady] = useState(0);
@@ -151,10 +178,10 @@ export default function Score({ song, at, missed, hands, fingers = null, staves 
     useEffect(() => {
         if (!width) return undefined;
         let live = true;
-        drawScore(box.current, song, width, { hands, fingers, ...(staves ? { staves } : {}) }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
+        drawScore(box.current, song, width, { hands, fingers, ...(staves ? { staves } : {}), tab }).then((m) => { if (live) { marks.current = m; setReady((r) => r + 1); } })
             .catch((e) => { if (live && box.current) box.current.textContent = `The score could not be drawn: ${e.message}`; });
         return () => { live = false; };
-    }, [song, width, hands, fingers, staves?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [song, width, hands, fingers, staves?.join(), tab]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         for (const [start, els] of marks.current) {
             for (const el of els) {

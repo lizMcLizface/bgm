@@ -4,16 +4,18 @@
 // each mark what the spectrum hears of it: `live` 0..1 lights the dot as the string sounds, and `verdict`
 // ('yes' or 'no', from the last strum's check) puts a tick or a cross on it. A mark may carry its own `label`
 // (the navigation's arrows) and `current` (where the player is); `upcoming` marks (the next chord) are faint.
+// `wrong` draws the detected note red.
 // `scale` (pitch classes) puts a small faint dot on every place of the neck in the scale, the root's a little stronger.
 
 import React from 'react';
 import { getIntervalColor, getIntervalLabel } from '../labs/piano/intervals';
 import { placesOf } from './positions';
+import './fretboard.css';
 
 const INLAYS = [3, 5, 7, 9, 15, 17, 19, 21];
 const FRET_W = 46, STRING_H = 26, PAD_X = 34, PAD_Y = 18;
 
-export default function Fretboard({ neck, marks = [], target = null, detected = null, root = 0, window: fretWindow = null, heard = null, upcoming = [], scale = null }) {
+export default function Fretboard({ neck, marks = [], target = null, detected = null, root = 0, window: fretWindow = null, heard = null, upcoming = [], scale = null, wrong = false }) {
     const strings = neck.strings.length, width = PAD_X * 2 + FRET_W * (neck.frets + 0.5), height = PAD_Y * 2 + STRING_H * (strings - 1);
     const x = (fret) => (fret === 0 ? PAD_X - 14 : PAD_X + FRET_W * (fret - 0.5));
     const y = (string) => PAD_Y + STRING_H * (strings - 1 - string);
@@ -54,7 +56,7 @@ export default function Fretboard({ neck, marks = [], target = null, detected = 
                     </g>
                 );
             })}
-            {detectedPlaces.map((p) => <circle key={`d${p.string}:${p.fret}`} className={`fb-detected${inWindow(p.fret) || !fretWindow ? ' near' : ''}`} cx={x(p.fret)} cy={y(p.string)} r="13" />)}
+            {detectedPlaces.map((p) => <circle key={`d${p.string}:${p.fret}`} className={`fb-detected${inWindow(p.fret) || !fretWindow ? ' near' : ''}${wrong ? ' wrong' : ''}`} cx={x(p.fret)} cy={y(p.string)} r="13" />)}
         </svg>
     );
 }

@@ -240,7 +240,11 @@ beat: four beats of count-in, then 1 to 4 notes a beat, each judged against the 
   after a clean pass until the target, back 5 after two rough ones in a row. Every change is written on the card, and
   "Climb to the target" switches it off. At the target it stops and says so.
 - `src/practice/useTimedLine.js` runs the clock, the clicks and the rounds, also instrument-free.
-Open: looping the trouble spot (the pass already names it), metronome dropout, touch drills, scales in sessions.
+- "Loop the trouble spot" plays only the notes around it, 10 bpm slower, 5 up per clean round, until they hold at full
+  tempo; it moves neither the pattern's record nor its tempo.
+- "Quiet bars": every second bar without click or lights, after the count-in and a first bar with them.
+- Direction is its own choice (`motions.js`): up and down, up, down, down and up, for every pattern and hand.
+Open: touch drills, scales in sessions.
 
 ### Phase 3: Harmony and transposition (M)
 
@@ -526,48 +530,31 @@ notes) and the position in the item key. Their drill sets can be built while det
 takes. Done when a DI guitar runs the chord ladder and a scale in a position, with scores close to the same
 drill played on MIDI.
 
-### Merging the input in (planned 2026-12-23)
+### Guitar and bass in the scale drill (built 2026-12-23)
 
-What the timed line already allows for: steps carry `places` (string and fret) without judging them; `withdraw`
-takes back a note the detector withdrew; `lag` keeps a note from being called missed before the detector can have
-reported it. Every run `/input` knows (`SCALE_PATTERNS`, diagonals included) is tested through the same judge.
+Scales, "On: Piano / Guitar / Bass". Same help levels, judges, tempo ladder and trouble-spot loop as the piano.
 
-**1. The source.** `InputEngine` events into the note stream as source `guitar` or `bass`:
-- `noteOn.t` is seconds on the input's own AudioContext, dated back to the pluck: map it to `performance.now()`.
-- The stream needs a third event, `cancel`, for a `ghost` or `corrected` noteOff. The timed judge can take it already;
-  the wait-mode judge (`scales.js scaleStep`) cannot undo a slip yet.
-- Key delay is measured per source, so guitar gets its own figure. Through a microphone the click must be on
-  headphones, or it is heard as an onset.
-- Nothing plays back: the piano sound stays off for this source.
+**The source** (`useInstrumentInput.js`): the `/input` detector, loaded when connected, feeding the note stream as
+`guitar` or `bass`, with the device, channel and detector settings saved on `/input`.
+- `src/input/clock.js` dates a pluck on the page's clock from the promptest block of the last 1.2 s. Short on purpose: an
+  audio hiccup loses samples and moves the true offset for good.
+- `noteStream.cancel` takes back a ghost touch or a misread attack; both judges undo it.
+- Key delay has its own row for guitar and bass: connect in the scale drill, then measure there.
+- The input's AudioContext plays a constant at -120 dB. One that puts out only zeros is taken off the sound card after
+  about 30 s and run by a timer; measured, it then ran a third slow and lost input. `/input` had this too.
 
-**2. The motions.** `/input` has one flat list (up, down, up and down, down and up, thirds, groups of three, diagonal
-up and down); the piano has patterns that always go up and back. Make them three choices, shared where they fit:
+**The runs** (`frets.js`): a pattern × direction × path. Paths: a position, a diagonal, an octave along one string, a
+shift (up one position, down the next). Whole scale or the pentatonic inside it; one position or string, or all in
+turn, each with its own record. Arpeggios are the chord's notes wherever they fall in the shape.
 
-| Choice | Values | Piano | Guitar and bass |
-|---|---|---|---|
-| Direction | up · down · up and down · down and up | all four (new: today only up and down) | all four |
-| Sequence | straight · thirds · groups of 3 · groups of 4 | as now | as now, plus groups of 4 |
-| Path | where on the instrument | octaves, hands | a position · diagonal · along one string · a shift between two positions |
+**The picture**: the neck in place of the keys (next note ringed, a wrong one red), and a staff, a tab, or both
+(`Score.jsx` `tab`), written an octave above where it sounds, the cursor and missed notes on both. Trouble spots name
+the string change or the shift.
 
-Differences to keep: a guitar position starts on its own lowest note, not the key note, and spans two octaves and a
-bit; pentatonics have five notes, while `patternDegrees` counts seven to the octave ("thirds" there means skipping a
-scale note); `sequenced` in `src/input/drills.js` plays the top note twice where it turns, the piano patterns do not
-(pick one: once). The item key gains instrument, path and position, since each position is its own shape to learn.
+Checked with synthetic plucks through the real page, not yet with an instrument.
 
-**3. The picture.**
-- *Fretboard* (`Fretboard.jsx`) in place of the keyboard: the next note ringed, the run faint, the position boxed. The
-  cue ladder reads: exact frets, the box's scale notes, note names, the name only.
-- *Tablature*: VexFlow 5 has `TabStave` and `TabNote`, so `Score.jsx` can draw a tab staff from the same song model,
-  each note carrying its string and fret. Tab alone, or under a treble staff with the bar lines joined. VexFlow counts
-  strings from 1 at the highest; ours count from 0 at the lowest. Four lines for bass; guitar and bass staves sound an
-  octave below what is written. Same cursor and red for missed notes as the staff.
-- *Run line*: string and fret under each note name where the piano shows a finger; the mark for a thumb crossing
-  becomes a mark for a string change or a position shift, and trouble spots name that instead.
-- Bends, slides, hammer-ons and picking strokes can be written on the tab but are not judged.
-
-**Order:** (a) the source and the guitar scale drill in wait mode and on the beat, with the fretboard; (b) direction as
-its own choice, for piano too; (c) the tab staff; (d) shifts and one-string runs; (e) chords by strum, from the
-existing chord check. `/input` stays as the bench for tuning the detector.
+**Next:** chords by strum from the existing chord check; tab for songs; bends, slides, hammer-ons and picking marks on
+the tab (shown, not judged). `/input` stays as the bench for tuning the detector.
 
 ## 7. Testing
 

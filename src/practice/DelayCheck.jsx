@@ -7,7 +7,7 @@ import { createMetronome, heardContextTime } from '../app/session/metronome';
 import { calibrate } from './runTiming';
 
 const BPM = 90, COUNT_IN = 4, TAPS = 16;
-export const SOURCES = { midi: 'MIDI keyboard', keys: 'Computer keys', screen: 'On-screen keys' };
+export const SOURCES = { midi: 'MIDI keyboard', keys: 'Computer keys', screen: 'On-screen keys', guitar: 'Guitar', bass: 'Bass' };
 
 export function loadDelays() {
     try { const d = JSON.parse(localStorage.getItem('keyDelay') || '{}'); return d && typeof d === 'object' ? d : {}; } catch { return {}; }
@@ -87,7 +87,7 @@ export default function DelayCheck({ ensureAudio, stream, delays, onDelays }) {
                 tap a little ahead of a click. Tap any key on every click and the median gap becomes this input's delay;
                 the metronome mode then judges your presses with it taken off, so "on the beat" means on the beat for you.
             </p>
-            <p className="pr-lesson-text">{BPM} bpm: four clicks to listen, then tap the next {TAPS}. Tap with the input you want to measure.</p>
+            <p className="pr-lesson-text">{BPM} bpm: four clicks to listen, then tap the next {TAPS}. Tap with the input you want to measure; for guitar or bass, connect it in the scale drill first and pluck any note.</p>
             <div className="pr-delay-run">
                 <span className={`pr-delay-dot ${flash ? 'on' : ''} ${counting ? 'count' : ''}`} />
                 {phase === 'running' ?

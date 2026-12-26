@@ -387,3 +387,16 @@ button.link { background: none; border: none; padding: 0; color: #4f8dff; font-s
 .pr-offer.down { background: #3a2f12; border: 1px solid #e3a52a; }
 /* on the beat: a pattern's tempo, its target and how the run goes */
 .pr-tempobar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 8px; }
+
+/* guitar and bass in the scale drill */
+.pr-inputbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.pr-level { width: 110px; height: 8px; border-radius: 4px; background: #3b3731; overflow: hidden; }
+.pr-level i { display: block; height: 100%; background: #5fbf7a; }
+.pr-heard { min-width: 28px; font-size: 18px; }
+.pr-input-error { color: #e2574c; }
+.scales.frets .pr-score { max-height: 480px; }
+/* a tab number sits on a small blank box over the string line: only the number takes the colour */
+.pr-score .sc-tab rect, .pr-score .sc-tab.sc-now rect { fill: #f4f1e8; stroke: none; }
+.pr-score .sc-tab.sc-now text { fill: #d9480f; stroke: none; font-weight: 700; }
+.pr-score .sc-tab.sc-missed text { fill: #c92a2a; stroke: none; font-weight: 700; }
+.pr-neck { position: sticky; bottom: 0; z-index: 5; margin-top: 12px; }

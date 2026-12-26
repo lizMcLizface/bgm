@@ -8,6 +8,7 @@ import { PitchTracker, INSTRUMENT_RANGES, hzToMidi, toDb } from './pitch';
 import { NoteTracker } from './notes';
 import { Spectrum, SPECTRUM_SIZE, checkChord, chroma } from './spectrum';
 import { encodeWav } from './wavFile';
+import { createInputClock } from './clock';
 
 const TRACE_SECONDS = 8;
 const RECORD_SECONDS = 30;
@@ -83,6 +84,12 @@ export class InputEngine {
         const mute = context.createGain();
         mute.gain.value = 0;
         source.connect(node).connect(mute).connect(context.destination); // nodes pulled from the destination keep running
+        // a context that puts out nothing but zeros is taken off the sound card after half a minute and run by a timer,
+        // which can fall behind and lose input: a constant at -120 dB, not audible, keeps it on
+        const awake = context.createConstantSource();
+        awake.offset.value = 1e-6;
+        awake.connect(context.destination);
+        awake.start();
         node.port.onmessage = ({ data }) => this.onBlock(data);
         // not awaited: without a recent click (a file picker can outlast it) resume waits for the next one,
         // which the page forwards through resume()
@@ -102,6 +109,7 @@ export class InputEngine {
         this.spectrum = new Spectrum();
         this.sinceSpectrum = 0;
         this.samples = 0;
+        this.clock = createInputClock();
         this.pendingChord = null;
         this.retrack();
     }
@@ -143,6 +151,7 @@ export class InputEngine {
 
     onBlock({ left, right, channels }) {
         const began = performance.now(), s = this.state, rate = s.rate;
+        this.clock.observe((this.samples + left.length) / rate, began);
         s.channels = channels;
         for (const [name, data] of [['left', left], ['right', right]]) {
             let peak = 0, sum = 0;
