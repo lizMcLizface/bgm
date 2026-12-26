@@ -91,3 +91,16 @@ describe('the scale drill', () => {
         expect(title()).toBe(at);
     });
 });
+
+describe('play along', () => {
+    it('shows the first chord and the next, and the neck for the guitar', async () => {
+        open({ kind: 'scales', sc: { ...DEFAULT_SC, instrument: 'guitar', sheet: false } });
+        await click('Play along');
+        expect(title()).toBe('C');
+        expect(box.querySelector('.pr-next').textContent).toMatch(/next G/);
+        expect(box.querySelector('.pr-neck .fretboard')).toBeTruthy();
+        await click('Brushes');
+        await click('Drill');
+        expect(box.querySelector('.jam')).toBeNull();
+    });
+});

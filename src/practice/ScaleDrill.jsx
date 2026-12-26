@@ -9,9 +9,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Choice, Toggle } from './Choice.jsx';
 import HelpLevels from './HelpLevels.jsx';
+import BandBar from './BandBar.jsx';
+import { chordsAlong } from './backing';
 import { SessionBlock } from './SessionPanel.jsx';
-import { tiersFor, isFret, inputLag, SC_MAX, DEFAULT_SC, PATTERNS, HANDS, ARP_DEGREES, ARP_SHAPES, DEFAULT_ARP, groupSize, patternLabel, scaleSong, scaleTitle, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, cueAt, describePass, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, fingeringLine, STUMBLE } from './scales';
-import { FIFTHS, keyName } from './chords';
+import { arpChord, tiersFor, isFret, inputLag, SC_MAX, DEFAULT_SC, PATTERNS, HANDS, ARP_DEGREES, ARP_SHAPES, DEFAULT_ARP, groupSize, patternLabel, scaleSong, scaleTitle, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, cueAt, describePass, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, fingeringLine, STUMBLE } from './scales';
+import { FIFTHS, keyName, describeChord } from './chords';
 import { nextItem, newRecord, shownTier } from './mastery';
 import Score from './songs/Score.jsx';
 import { DIRECTIONS } from './motions';
@@ -260,7 +262,7 @@ function TempoBar({ timed, tempo, busy, onTempo, onTimed }) {
 /** Passes on one pattern in a session's tempo part before it moves on. */
 const SESSION_PASSES = 3;
 
-export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, onTempo, stream, onCue, ensureAudio, delays, inputBar, session = null }) {
+export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, onTempo, stream, onCue, ensureAudio, delays, inputBar, session = null, band, onBand }) {
     const tonics = useMemo(() => (tonic === 'all' ? FIFTHS : [tonic]), [tonic]);
     // the same list as long as it names the same patterns: a new tempo or click setting must not go back to the first one
     const list = scaleItems(settings, { tonics, scaleId }), listKey = list.map((i) => i.id).join();
@@ -288,8 +290,14 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     const lineSteps = useMemo(() => (loop ? prompt.steps.slice(loop.from, loop.to + 1) : prompt?.steps ?? []), [loop?.from, loop?.to, !loop, prompt]); // eslint-disable-line react-hooks/exhaustive-deps
     const runBpm = loop ? loop.tempo.bpm : tempo.bpm;
     const runId = `${cardKey}|${loop ? `${loop.from}-${loop.to}` : ''}`;
+    // under a scale the bass goes I IV I V a bar each; under an arpeggio it stays on that chord
+    const chordAt = useMemo(() => {
+        const item = current?.item;
+        if (!item) return null;
+        return chordsAlong(item.pattern === 'arpeggio' ? [arpChord(item)] : [1, 4, 1, 5].map((degree) => describeChord({ tonic: item.tonic, scaleId: item.scaleId, degree, size: 3 })), 4);
+    }, [current?.item]);
     const line = useTimedLine({
-        id: runId, steps: lineSteps, anyOctave: !!prompt?.target.anyOctave, bpm: runBpm, notesPerBeat: timed.notesPerBeat, click: timed.click, gaps: timed.click && timed.gaps, ensureAudio, stream, delays, lag: inputLag(settings),
+        band, chordAt, id: runId, steps: lineSteps, anyOctave: !!prompt?.target.anyOctave, bpm: runBpm, notesPerBeat: timed.notesPerBeat, click: timed.click, gaps: timed.click && timed.gaps, ensureAudio, stream, delays, lag: inputLag(settings),
         onPass: (summary) => {
             if (loop) { // practice inside the pattern: it neither scores the pattern nor moves its tempo
                 const shown = { ...summary, prompt: { ...prompt, steps: lineSteps }, loop };
@@ -405,6 +413,7 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
                 {run && showing.tier <= 1 && <Score song={run.song} at={result ? null : run.startOf(done)} missed={slipStarts} hands="both" fingers={settings.fingers !== false && !showing.places ? run.fingers : null} staves={staffHands} tab={tab} />}
                 {timedMode ? <>
                     <TempoBar timed={timed} tempo={tempo} busy={!!line.view || line.waiting} onTempo={(bpm) => onTempo(current.item, tempoKey, { ...tempo, bpm, rough: 0 })} onTimed={(patch) => onSettings({ timed: { ...timed, ...patch } })} />
+                    {onBand && <BandBar band={band} onBand={onBand} />}
                     <div className="pr-slot">
                         {line.view ? <>
                             <div className="pr-beats" aria-label={`beat ${(line.view.beat % COUNT_IN) + 1}`}>

@@ -36,16 +36,19 @@ function click(ctx, at, accent, level) {
 
 /**
  * @param {AudioContext} ctx
- * @param {{ bpm: number, beatsPerBar?: number, audible?: (beat: number) => boolean, level?: number }} options - audible is asked per click (with its beat), so the click can be muted mid-run
+ * @param {{ bpm: number, beatsPerBar?: number, audible?: (beat: number) => boolean, level?: number, onBeat?: (beat: number, at: number) => void }} options - audible is asked per click (with its beat), so the click can be muted mid-run; onBeat is told each beat a moment ahead, with its time, for whatever plays along (practice/backing.js)
  */
-export function createMetronome(ctx, { bpm, beatsPerBar = 4, audible = () => true, level = 0.35 }) {
+export function createMetronome(ctx, { bpm, beatsPerBar = 4, audible = () => true, level = 0.35, onBeat = null }) {
     const spb = beatSeconds(bpm);
     let start = null, next = 0, timer = null;
     const schedule = () => {
         const horizon = ctx.currentTime + 0.12;
         while (start + next * spb < horizon) {
             const at = start + next * spb;
-            if (audible(next) && at >= ctx.currentTime) click(ctx, at, next % beatsPerBar === 0, level);
+            if (at >= ctx.currentTime) {
+                if (audible(next)) click(ctx, at, next % beatsPerBar === 0, level);
+                onBeat?.(next, at);
+            }
             next++;
         }
     };

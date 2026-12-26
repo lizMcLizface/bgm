@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMetronome, heardContextTime } from '../app/session/metronome';
+import { createBand } from './backing';
 import { evenLine, createLineJudge, summarizeLine } from '../app/session/timedLine';
 
 export const COUNT_IN = 4;
@@ -26,6 +27,7 @@ export const quietBeat = (beat) => { const bar = Math.floor(beat / COUNT_IN); re
  * @param {object} args.stream - noteStream
  * @param {Record<string, number>} args.delays - ms per source
  * @param {number} [args.lag] - seconds a source may report a note after it was played (audio detection): nothing is called missed sooner
+ * @param {object} [args.band] - the backing band's settings (backing.js), and args.chordAt what its bass plays; quiet bars silence it too
  * @param {(summary: object) => boolean} args.onPass - the pass's summary; true to go round again
  * @returns {{ view: object|null, waiting: boolean, start: () => void, stop: () => void }} view, while a pass runs:
  *   { countIn: beats left or 0, beat, at: the step due, wrong: the last press when it fitted nothing, hit, extra, last: offset }
@@ -40,7 +42,7 @@ export function useTimedLine(args) {
     const end = useCallback(() => {
         const r = run.current;
         run.current = null;
-        if (r) { cancelAnimationFrame(r.raf); r.metronome.stop(); r.unsubscribe(); }
+        if (r) { cancelAnimationFrame(r.raf); r.metronome.stop(); r.band.stop(); r.unsubscribe(); }
         setView(null);
     }, []);
     const stop = useCallback(() => {
@@ -57,12 +59,14 @@ export function useTimedLine(args) {
         if (!ctx || token !== starting.current) return;
         const { steps, bpm, notesPerBeat, anyOctave, stream, lag = 0 } = live.current;
         if (!steps.length) return;
-        const metronome = createMetronome(ctx, { bpm, beatsPerBar: COUNT_IN, audible: (n) => live.current.click && !(live.current.gaps && quietBeat(n)) });
+        let band = null;
+        const metronome = createMetronome(ctx, { bpm, beatsPerBar: COUNT_IN, onBeat: (n, at) => band.beat(n, at), audible: (n) => live.current.click && !(live.current.gaps && quietBeat(n)) });
+        band = createBand(ctx, { beatSec: metronome.beatSec, countIn: COUNT_IN, settings: () => live.current.band, chordAt: (n) => live.current.chordAt?.(n) ?? null, silent: (n) => !!live.current.gaps && quietBeat(n) });
         metronome.start();
         const spacing = metronome.beatSec / notesPerBeat, delay = { ...live.current.delays };
         const line = evenLine(steps, notesPerBeat), timeOf = (beat) => metronome.timeOfBeat(COUNT_IN + beat);
         const judge = createLineJudge(line, { timeOf, spacing, anyOctave });
-        const r = { metronome, raf: 0, last: null, wrong: null, times: new Map(), shown: '' };
+        const r = { metronome, band, raf: 0, last: null, wrong: null, times: new Map(), shown: '' };
         r.unsubscribe = stream.subscribe((e) => {
             if (e.type === 'cancel') { // taken back: under the time it was judged at, as the clocks' mapping moves a little
                 if (!r.times.has(e.midi)) return;

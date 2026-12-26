@@ -9,6 +9,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { TIERS } from './chords';
 import { Choice, Toggle } from './Choice.jsx';
 import { slotBeats, createEventLog, describeTiming, summarize } from './runTiming';
+import BandBar from './BandBar.jsx';
+import { createBand, DEFAULT_BAND } from './backing';
 import { createMetronome, heardContextTime } from '../app/session/metronome';
 import { judgeChordSlot } from '../app/session/judge';
 
@@ -29,7 +31,7 @@ const BEATS_PER_BAR = 4;
  * @param {(summary: object) => void} [props.onRunEnd] - the run's summary (runTiming.js summarize, plus finished and bpm)
  * @param {(prompt: object|null, next: object|null) => void} props.onCue - the chord the keyboard should show, and the one after it (marked with dots)
  */
-export default function TimedRun({ top = null, settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd }) {
+export default function TimedRun({ top = null, settings, onSettings, ensureAudio, stream, delays = {}, nextPrompt, onAnswer, onCue, ready, total, onLearn, onRunning, onRunEnd, band = DEFAULT_BAND, onBand }) {
     const [running, setRunning] = useState(false);
     const [view, setView] = useState(null); // { beat, current, next, countIn }
     const [results, setResults] = useState([]); // { item, prompt, result, label }
@@ -37,13 +39,15 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
     const run = useRef(null);
     const clickRef = useRef(settings.click);
     clickRef.current = settings.click;
+    const bandRef = useRef(band);
+    bandRef.current = band;
     const callbacks = useRef({});
     callbacks.current = { nextPrompt, onAnswer, onCue, onRunning, onRunEnd };
 
     const stop = (finished = false) => {
         const r = run.current;
         if (!r) return;
-        r.metronome.stop(); r.unsubscribe(); cancelAnimationFrame(r.raf);
+        r.metronome.stop(); r.band.stop(); r.unsubscribe(); cancelAnimationFrame(r.raf);
         run.current = null;
         setRunning(false); setView(null); callbacks.current.onCue(null, null);
         const sum = { ...summarize(r.all, r.metronome.beatSec), finished, bpm: r.metronome.bpm };
@@ -60,7 +64,7 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
         starting.current = true;
         const ctx = await ensureAudio().finally(() => { starting.current = false; });
         if (!ctx || run.current) return;
-        const metronome = createMetronome(ctx, { bpm: settings.bpm, beatsPerBar: BEATS_PER_BAR, audible: () => clickRef.current });
+        const metronome = createMetronome(ctx, { bpm: settings.bpm, beatsPerBar: BEATS_PER_BAR, onBeat: (n, at) => r.band.beat(n, at), audible: () => clickRef.current });
         const log = createEventLog();
         const shape = { countIn: BEATS_PER_BAR, beatsPerChord: settings.beatsPerChord };
         const r = { metronome, log, shape, slots: [], made: 0, lastId: null, all: [], raf: 0, shown: null, runLength: settings.runLength };
@@ -74,6 +78,9 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
             r.made++;
         };
         for (let i = 0; i < 3; i++) addSlot();
+        // the bass plays the chord that is due
+        r.band = createBand(ctx, { beatSec: metronome.beatSec, countIn: BEATS_PER_BAR, settings: () => bandRef.current,
+            chordAt: (n) => { const s = r.slots.find((x) => n >= x.due && n < x.due + shape.beatsPerChord); return s ? { pcs: s.prompt.chord.pcs, start: s.due, length: shape.beatsPerChord } : null; } });
         const delay = { ...delays }; // fixed for the run
         r.unsubscribe = stream.subscribe((e) => log.push({ type: e.type, midi: e.midi, time: heardContextTime(ctx, e.time) - (delay[e.source] || 0) / 1000 }));
         metronome.start();
@@ -173,6 +180,7 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                 <Choice label="Run" value={settings.runLength} disabled={running} options={[[8, '8'], [16, '16'], [32, '32'], [0, 'Until stopped']]} onChange={(v) => onSettings({ runLength: v })} />
                 <Toggle on={!!settings.click} onChange={(v) => onSettings({ click: v })}>Click</Toggle>
             </div>
+            {onBand && <BandBar band={band} onBand={onBand} />}
         </div>
     );
 }
