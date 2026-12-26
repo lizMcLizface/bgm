@@ -83,12 +83,13 @@ export const TIMING = { onBeat: 0.1, close: 0.25, tightSpread: 0.12, looseSpread
  */
 export function judgeChordSlot(target, events, { due, beatSec, carried = [] }) {
     const held = new Set(carried), pressed = [];
-    let first = null, matchedAt = null, cleanAtMatch = false;
+    let first = null, matchedAt = null, cleanAtMatch = false, sounding = [];
     for (const e of events) {
         if (e.type === 'on') { held.add(e.midi); pressed.push(e.midi); if (first === null) first = e.time; }
         else if (e.type === 'off') held.delete(e.midi);
         if (matchedAt === null && pressed.length && compareChord(target, held).match) {
             matchedAt = e.time;
+            sounding = [...held]; // with any note held over from the last chord
             cleanAtMatch = compareChord(target, pressed).extra.length === 0;
         }
     }
@@ -103,7 +104,7 @@ export function judgeChordSlot(target, events, { due, beatSec, carried = [] }) {
     const ok = matchedAt !== null;
     // clean: the right keys only, near the beat, struck together
     const clean = ok && cleanAtMatch && Math.abs(offset) <= TIMING.close && spread <= TIMING.looseSpread;
-    return { ok, clean, played: pressed, missing: ok ? [] : all.missing, extra: ok ? compareChord(target, pressed).extra : all.extra, offset, spread, timing, together };
+    return { ok, clean, played: pressed, sounding, missing: ok ? [] : all.missing, extra: ok ? compareChord(target, pressed).extra : all.extra, offset, spread, timing, together };
 }
 
 /** A fresh attempt at one chord. */
@@ -129,7 +130,7 @@ export function chordAttemptStep(attempt, event) {
         const now = compareChord(attempt.target, held);
         if (now.match) {
             const clean = compareChord(attempt.target, pressed).extra.length === 0;
-            next.result = { ok: true, clean, missing: [], extra: clean ? [] : compareChord(attempt.target, pressed).extra, played: pressed };
+            next.result = { ok: true, clean, sounding: held, missing: [], extra: clean ? [] : compareChord(attempt.target, pressed).extra, played: pressed };
         }
     } else if (pressed.length) {
         const all = compareChord(attempt.target, pressed);

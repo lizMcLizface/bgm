@@ -100,8 +100,8 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                 const inSlot = strums.filter((x) => x.time >= t(s.start) && x.time < t(s.end)).map((x) => ({ time: x.time, ok: x.judge(s.prompt).ok }));
                 const result = strum ? strum.judge(inSlot, { due: t(s.due), beatSec: metronome.beatSec }) : judgeChordSlot(s.prompt.target, log.between(t(s.start), t(s.end)), { due: t(s.due), beatSec: metronome.beatSec, carried: log.heldAt(t(s.start)) });
                 r.all.push(result);
-                callbacks.current.onAnswer(s.item, result);
-                setResults((list) => [{ k: s.k, prompt: s.prompt, result, label: describeTiming(result, metronome.beatSec) }, ...list].slice(0, 8));
+                const note = callbacks.current.onAnswer(s.item, result, s.prompt); // more to say about it: how far the hand moved
+                setResults((list) => [{ k: s.k, prompt: s.prompt, result, label: `${describeTiming(result, metronome.beatSec)}${typeof note === 'string' && note.includes('moved') ? `, ${note}` : ''}` }, ...list].slice(0, 8));
                 log.trim(t(s.start));
                 addSlot();
             }

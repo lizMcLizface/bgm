@@ -17,6 +17,8 @@ import { DEFAULT_SC, SC_MAX, scaleItems, isFret, tiersFor } from './scales';
 import { DEFAULT_FRET } from './frets';
 import { useInstrumentInput } from './useInstrumentInput';
 import InputBar from './InputBar.jsx';
+import ProgressionBoard from './ProgressionBoard.jsx';
+import { addRound, describeMove, handKeys, keyRound, playedChord, progressionRecordId } from './voiceLeading';
 import StrumDrill from './StrumDrill.jsx';
 import { DEFAULT_GT, NECK, STRUM_MAX, STRUM_TIERS, strumItems } from './strums';
 import JamView, { DEFAULT_JAM } from './JamView.jsx';
@@ -124,13 +126,32 @@ export default function PracticePage() {
 
     // ---- asking ----------------------------------------------------------------------------------------
     const ask = useCallback((item) => {
-        setCurrent(item ? { item, hints: 0, scored: false } : null);
-        setAttempt(null); setFeedback(null);
+        const next = item ? { item, hints: 0, scored: false } : null;
+        Object.assign(live.current, { current: next, attempt: null, feedback: null });
+        setCurrent(next); setAttempt(null); setFeedback(null);
+    }, []);
+    // ---- voice leading: how far the hand moves between a progression's chords --------------------------------
+    const [lead, setLead] = useState(null);
+    const leading = useRef(null);
+    const keysOf = (d) => keyRound(d.tonic === 'all' ? FIFTHS : [d.tonic], d.keyOrder);
+    /** After each chord of a progression: the move is measured, and a round played through goes on its key's record. */
+    const followHand = useCallback((item, result, left) => {
+        const d = live.current.drill;
+        if (d.order !== 'progression' || d.inversions === 'named' || sess.current) { leading.current = null; setLead(null); return null; }
+        const id = d.progression ?? 'I-IV-V-I', next = playedChord(leading.current, { item, id, ok: result.ok, clean: result.clean, keys: result.ok ? handKeys(result.sounding ?? result.played, left) : [] });
+        leading.current = next;
+        setLead(next);
+        if (next?.round) {
+            const key = progressionRecordId({ ...d, progression: id, tonic: item.tonic }), recs = { ...live.current.records, [key]: addRound(live.current.records[key], next.round) };
+            live.current.records = recs;
+            setRecords(recs);
+        }
+        return next;
     }, []);
     // the chord after `last`: round the progression, or by the order setting
     const pick = useCallback((last) => {
         const { drill: d, items: list, ready: r, views: v } = live.current;
-        if (d.order === 'progression') return progressionItem(list, d.progression, prog.current.pos++, last ? itemKeys(last).right : null);
+        if (d.order === 'progression') return progressionItem(list, d.progression, prog.current.pos++, last ? itemKeys(last).right : null, keysOf(d));
         return nextItem(r, v, last?.id ?? null, d.order);
     }, []);
     const askNext = useCallback(() => {
@@ -148,10 +169,10 @@ export default function PracticePage() {
     }, [ask, pick]);
     // a new drill starts from its first item
     useEffect(() => {
-        prog.current.pos = 0;
+        prog.current.pos = 0; leading.current = null; setLead(null);
         const first = pick(null), after = first ? pick(first) : null;
         ask(first); live.current.upNext = after; setUpNext(after);
-    }, [items, drill.order, drill.progression, ask, pick]);
+    }, [items, drill.order, drill.progression, drill.keyOrder, ask, pick]);
     // the first lesson done in a drill with none before: start asking
     useEffect(() => { if (!live.current.current && !lesson && ready.length && !sess.current) askNext(); }, [ready.length, lesson, askNext]);
 
@@ -195,9 +216,11 @@ export default function PracticePage() {
             if (event.type !== 'on') return;
             const record = itemView(recs, cur.item, d.startTier);
             a = startChordAttempt(makePrompt(cur.item, shownTier(record, cur.hints)).target);
+            live.current.feedback = null;
             setFeedback(null);
         }
         const next = chordAttemptStep(a, event);
+        live.current.attempt = next; // at once: a chord's keys can all arrive before the page draws again
         setAttempt(next);
         if (!next.result) return;
         const record = itemView(recs, cur.item, d.startTier);
@@ -208,10 +231,14 @@ export default function PracticePage() {
             change = out.change;
             live.current.records = out.records;
             setRecords(out.records);
-            setCurrent({ ...cur, scored: true });
+            live.current.current = { ...cur, scored: true };
+            setCurrent(live.current.current);
             setSession((s) => ({ asked: s.asked + 1, clean: s.clean + (next.result.ok && next.result.clean && !cur.hints ? 1 : 0), ups: s.ups + (change === 'up'), downs: s.downs + (change === 'down') }));
         }
-        setFeedback({ result: next.result, prompt: shown, change, marks: answerMarks(shown, next.result) });
+        // a retry that came right still counts for the hand's way there, not as clean
+        if (next.result.ok) followHand(cur.item, { ...next.result, clean: next.result.clean && !cur.scored }, shown.left);
+        live.current.feedback = { result: next.result, prompt: shown, change, marks: answerMarks(shown, next.result) };
+        setFeedback(live.current.feedback);
         // a chord passed with every key already up (cannot happen in wait mode, but be safe)
         if (next.result.ok && stream.held().length === 0) setTimeout(askNext, 600);
     }, [stream, askNext]);
@@ -289,19 +316,21 @@ export default function PracticePage() {
         // only chords learned in Wait for me, when asked for (user, 2026-12-15: not a requirement any more)
         const ready = d.timed.learnedOnly ? list.filter((i) => readyForTempo(v[i.id])) : list;
         const item = d.order === 'progression'
-            ? progressionItem(ready, d.progression, prog.current.pos++, prog.current.lastTimed ? itemKeys(prog.current.lastTimed).right : null)
+            ? progressionItem(ready, d.progression, prog.current.pos++, prog.current.lastTimed ? itemKeys(prog.current.lastTimed).right : null, keysOf(d))
             : nextItem(ready, v, lastId, d.order);
         prog.current.lastTimed = item;
         if (!item) return null; // every chord has dropped back to lit keys: the run ends
         return { item, prompt: makePrompt(item, shownTier(v[item.id], 0)) };
     }, []);
-    const onTimedAnswer = useCallback((item, result) => {
+    const onTimedAnswer = useCallback((item, result, prompt) => {
         const out = applyAnswer(live.current.records, item, { ok: result.ok, clean: result.clean }, { startTier: live.current.drill.startTier });
         const next = out.records;
         live.current.records = next; // two chords judged in one frame still chain
         setRecords(next);
         setSession((s) => ({ asked: s.asked + 1, clean: s.clean + (result.clean ? 1 : 0), ups: s.ups + (out.change === 'up'), downs: s.downs + (out.change === 'down') }));
-    }, []);
+        const last = followHand(item, result, prompt?.left)?.last;
+        return last ? `moved ${last.moved}${last.moved > last.least ? ` (${last.least} would do)` : ''}` : null;
+    }, [followHand]);
 
     // ---- interval drill ----------------------------------------------------------------------------------
     const [ivCue, setIvCue] = useState({});
@@ -474,6 +503,14 @@ export default function PracticePage() {
     // the player's own level for this chord (null: the offer waved away)
     const countPick = (from, to) => { if (to != null && to !== from) setSession((st) => ({ ...st, ups: st.ups + (to > from), downs: st.downs + (to < from) })); };
     const pickChordTier = (tier) => { if (!current) return; countPick(itemView(live.current.records, current.item, drill.startTier).tier, tier); const next = pickItemTier(live.current.records, current.item, tier, drill.startTier); live.current.records = next; setRecords(next); setAttempt(null); setFeedback(null); };
+    // the progression from its first chord in the key picked
+    const startAt = (tonic) => {
+        const id = drill.progression ?? 'I-IV-V-I';
+        prog.current.pos = keysOf(drill).indexOf(tonic) * PROGRESSIONS[id].degrees.length;
+        leading.current = null; setLead(null);
+        const first = pick(null), after = first ? pick(first) : null;
+        ask(first); live.current.upNext = after; setUpNext(after);
+    };
     const setD = (patch) => setDrill((d) => ({ ...d, ...patch }));
     const setBand = (patch) => setDrill((d) => ({ ...d, band: { ...d.band, ...patch } }));
     // the chord bar: leaving metronome mode drops its cue
@@ -566,7 +603,7 @@ export default function PracticePage() {
                 {lesson ? <LessonView lesson={lesson} stream={stream} onIndex={lessonIndex} onPassed={lessonPassed} onPlayed={lessonPlayed} onFinish={lessonFinish}
                     onLeave={() => { const after = lesson.after; setLesson(null); if (after === 'session') { const s = sess.current; if (s.taught) { s.left.add(s.taught.n); s.taught = null; } else sessionFns.current.next(null); } }} /> :
                 view === 'delay' && !inSession ? <div className="pr-card"><DelayCheck ensureAudio={startAudio} stream={stream} delays={delays} onDelays={changeDelays} /></div> :
-                view === 'jam' && !inSession ? <JamView tonics={drill.tonic === 'all' ? FIFTHS : [drill.tonic]} scaleId={drill.scaleId} size={drill.size} jam={drill.jam} onJam={(patch) => setDrill((d) => ({ ...d, jam: { ...d.jam, ...patch } }))}
+                view === 'jam' && !inSession ? <JamView tonics={keysOf(drill)} scaleId={drill.scaleId} size={drill.size} jam={drill.jam} onJam={(patch) => setDrill((d) => ({ ...d, jam: { ...d.jam, ...patch } }))}
                     band={drill.band} onBand={setBand} instrument={neckOf} ensureAudio={startAudio} onCue={setScaleCue}
                     inputBar={neckBar} /> :
                 view === 'scale' && !inSession ? <ScaleView tonic={scaleTonic} scaleId={drill.scaleId} size={drill.size} onCue={setScaleCue} onSound={sound} /> :
@@ -614,7 +651,7 @@ export default function PracticePage() {
                                         : result.lowHand != null && <>{result.missing.length + result.extra.length > 0 || result.bass != null || result.wide ? ' · ' : ''}{keyNames[result.lowHand]} was in the left hand, {keyNames[showing.target.left]} should be</>}
                                     {' · play it again'}
                                 </span>}
-                                {result.ok && <span className="pr-detail">let go of the keys for the next chord</span>}
+                                {result.ok && <span className="pr-detail">{lead?.last ? `${describeMove(lead.last, keyNames)} · ` : ''}let go of the keys for the next chord</span>}
                             </div>
                         )}
                         </div>
@@ -626,6 +663,8 @@ export default function PracticePage() {
                 </div>}
 
                 <aside className="pr-side groups">
+                    {chordMode && drill.order === 'progression' && drill.inversions !== 'named' && !inSession && view === 'drill' && <ProgressionBoard drill={drill} tonics={drill.tonic === 'all' ? FIFTHS : [drill.tonic]} records={records} state={lead} names={keyNames}
+                        now={(timed ? timedCue?.item : current?.item)?.tonic ?? null} onOrder={(v) => setD({ keyOrder: v })} onKey={timed ? null : (t) => startAt(t)} />}
                     {!songMode && <fieldset className="pr-group" disabled={!!inSession} title={inSession ? 'The drill is fixed while a session runs' : undefined}>
                         <h3>Practice</h3>
                         {!chordMode && !strumMode && <Choice label="Order" value={drill.order === 'order' ? 'order' : 'mixed'} onChange={(v) => setD({ order: v })}

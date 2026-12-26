@@ -2,7 +2,8 @@
 // (strums.js). Waiting for the player, or on the beat with the same run as the piano's (TimedRun.jsx).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { progressionItem, describeChord, keyName } from './chords';
+import { FIFTHS, progressionItem, describeChord, keyName } from './chords';
+import { keyRound } from './voiceLeading';
 import { nextItem, newRecord, shownTier } from './mastery';
 import { STRUM_TIERS, STRUM_MAX, STRUM_LAG, strumItems, makeStrumPrompt, strumNeck, judgeStrum, judgeStrumSlot, gripOf } from './strums';
 import HelpLevels from './HelpLevels.jsx';
@@ -38,7 +39,7 @@ export default function StrumDrill({ drill, onTimed, records, onAnswer, onTier, 
         if (s && !pool) return s.next(lastId);
         if (!list.length) return null;
         if (d.order !== 'progression') return nextItem(list, v, lastId, d.order);
-        for (let i = 0; i < 12; i++) { const item = progressionItem(list, d.progression, pos.current++); if (item) return item; } // past chords without a grip
+        for (let i = 0; i < 12; i++) { const item = progressionItem(list, d.progression, pos.current++, null, keyRound(d.tonic === 'all' ? FIFTHS : [d.tonic], d.keyOrder)); if (item) return item; } // past chords without a grip
         return nextItem(list, v, lastId, 'order');
     }, []);
     const ask = useCallback((lastId = null, asked = null) => {

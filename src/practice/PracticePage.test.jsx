@@ -130,3 +130,28 @@ describe('strummed chords', () => {
         expect(box.textContent).toMatch(/triads on guitar/);
     });
 });
+
+describe('a progression', () => {
+    const KEY = { 60: 'KeyA', 62: 'KeyS', 64: 'KeyD', 65: 'KeyF', 67: 'KeyG', 69: 'KeyH', 71: 'KeyJ', 72: 'KeyK' };
+    const press = (keys) => { for (const type of ['keydown', 'keyup']) act(() => keys.forEach((k) => window.dispatchEvent(new KeyboardEvent(type, { code: KEY[k], key: KEY[k].slice(3).toLowerCase(), bubbles: true })))); };
+    it('is scored on how far the hand moves, key by key', async () => {
+        open({ kind: 'chords', order: 'progression', progression: 'I-IV-V-I', lessonsFirst: false, sheet: false, inversions: 'any', startTier: 4 });
+        document.body.appendChild(box);
+        press([60, 64, 67]); press([60, 65, 69]); // C, F/C
+        expect(box.querySelector('.pr-board').textContent).toMatch(/moved 3 half steps, as little as this change allows/);
+        press([67, 71, 62]); // G as D G B: 2 + 2 + 2
+        press([64, 67, 72]); // C from its third: 2 + 0 + 1
+        expect(box.querySelector('.pr-board').textContent).toMatch(/C Ionian played through: 100% smooth.*every chord clean/);
+        expect(box.querySelector('.pr-board .pr-cell').textContent).toBe('C100%');
+        box.remove();
+    });
+    it('starts in the key picked, and goes round the keys in the order chosen', async () => {
+        open({ kind: 'chords', order: 'progression', progression: 'ii-V-I', tonic: 'all', lessonsFirst: false, sheet: false, startTier: 4 });
+        await click('Up in fourths');
+        const seen = [];
+        for (let i = 0; i < 6; i++) { seen.push(title()); await click('Skip'); }
+        expect(seen).toEqual(['Dm', 'G', 'C', 'Gm', 'C', 'F']);
+        await act(async () => { [...box.querySelectorAll('.pr-board .pr-cell')].find((c) => c.textContent.startsWith('E♭')).click(); });
+        expect(title()).toBe('Fm');
+    });
+});

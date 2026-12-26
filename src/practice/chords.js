@@ -284,6 +284,14 @@ export const PROGRESSIONS = {
 /** A progression's name for a button: its numerals, or its name when the numerals are too long. */
 export const progressionShort = (p) => p.short ?? p.label.replace(/ \(.*\)$/, '');
 
+const sortedKeys = (keys) => [...new Set(keys)].sort((a, b) => a - b);
+/** Half steps moved between two chords: note for note from the bottom up; with different numbers of notes, each to its nearest. */
+export function movement(from, to) {
+    const a = sortedKeys(from), b = sortedKeys(to);
+    if (a.length === b.length) return a.reduce((sum, m, i) => sum + Math.abs(m - b[i]), 0);
+    return b.reduce((sum, m) => sum + Math.min(...a.map((q) => Math.abs(q - m))), 0);
+}
+
 /** The chord's notes in the voicing nearest `prev` (fewest half steps moved), kept around middle C. */
 export function voiceLead(chord, prev) {
     if (!prev?.length) return homeVoicing(chord);
@@ -294,8 +302,7 @@ export function voiceLead(chord, prev) {
         for (const shift of [-24, -12, 0, 12]) {
             const v = shape.map((m) => m + shift);
             if (v[0] < 50 || v[v.length - 1] > 81) continue;
-            // each note to the nearest note of the chord before
-            const move = v.reduce((sum, m) => sum + Math.min(...prev.map((q) => Math.abs(q - m))), 0) + Math.abs(v.reduce((a, b) => a + b, 0) / n - centre) * 0.5;
+            const move = movement(prev, v) + Math.abs(v.reduce((a, b) => a + b, 0) / n - centre) * 0.5;
             if (move < cost) { cost = move; best = v; }
         }
     }
@@ -309,17 +316,19 @@ export function voiceLead(chord, prev) {
  * @param {string} id - a PROGRESSIONS key
  * @param {number} pos - how many chords of the progression came before
  * @param {number[]|null} prevKeys - the keys of the chord before
+ * @param {number[]|null} keys - the order the keys come round in (voiceLeading.js keyRound); the items' own by default
+ * @returns {object|null} the item, with `step`: which chord of the progression it is
  */
-export function progressionItem(items, id, pos, prevKeys = null) {
+export function progressionItem(items, id, pos, prevKeys = null, keys = null) {
     const prog = PROGRESSIONS[id] ?? PROGRESSIONS['I-IV-V-I'];
     const len = prog.degrees.length, degree = prog.degrees[((pos % len) + len) % len];
     // with every key in the drill, each time round the progression moves on to the next key (round the fifths)
-    const tonics = [...new Set(items.map((i) => i.tonic))], tonic = tonics[Math.floor(pos / len) % tonics.length];
+    const tonics = keys ?? [...new Set(items.map((i) => i.tonic))], tonic = tonics[Math.floor(pos / len) % tonics.length];
     const same = items.filter((i) => i.degree === degree && i.tonic === tonic);
     const item = same.find((i) => !i.inv) ?? same[0];
     if (!item) return null;
     if (item.inv !== undefined) return item; // a named inversion keeps its own voicing
-    return { ...item, voicing: voiceLead(describeChord(item), prevKeys) };
+    return { ...item, step: ((pos % len) + len) % len, voicing: voiceLead(describeChord(item), prevKeys) };
 }
 
 /** The keys a chord item asks for, per hand, as the lit-keys tier shows them (for the staff). */
