@@ -1,6 +1,6 @@
 # Generator box, channel mixer and ambience box (plan)
 
-Status: plan plus a visual proof of concept (2026-11-07, uncommitted). The proof of concept is
+Status: plan plus a visual proof of concept (2026-11-07). The proof of concept is
 [GeneratorBox.jsx](../src/synths/all/GeneratorBox.jsx), [ChannelMixer.jsx](../src/synths/all/ChannelMixer.jsx),
 [generatorBox.css](../src/synths/all/generatorBox.css) and the data in [generatorBoxModel.js](../src/synths/all/generatorBoxModel.js),
 mounted above the sound generators on `/synths/all`. Its knobs turn and press, but nothing is wired to the Generator.

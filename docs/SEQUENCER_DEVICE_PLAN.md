@@ -84,7 +84,7 @@ Each stage ships separately; stages 1 and 2 touch no stored data.
 - Sub-bar chord changes need generator work, not just UI; not planned.
 - Generated vs. manual flag semantics when a user edits a generated track mid-song (flip immediately, or on the next fill).
 
-## Stage 2 status (2026-11-04, uncommitted)
+## Stage 2 status (2026-11-04)
 
 Built:
 - `src/seq/core.js` (pattern step -> timed events: hit, flam grace note, swing, accent fraction), `scheduler.js` (audio-clock lookahead, chain, pattern lengths and tempos, reads the bank every step so edits are heard at once), `targets/drum.js` (a drum machine as a target: tracks, a control registry, `trigger` -> timed `noteOn`), `useCoreClock.js` (drives a drum page from the core), tests in `core.test.js`.
@@ -175,58 +175,58 @@ Drums view (added the same day, `percussionRows.js`, `PercussionView.jsx`): the 
 Mismatch between the grid and the lane:
 - The grid edits one 16-step bar of one stage; the lane spans eight bars of the harmony. The only link between them is the stage-per-chord setting, so the lane shows the stage name on each chord. Whether the grid should show the bar it is editing inside the lane (a cursor on the lane) is a UI question for stage 2.
 
-## Eight-track device (2026-11-06, uncommitted)
+## Eight-track device (2026-11-06)
 
 The drum pages' sequencer is now laid out as an eight-track device after the OXI One: a control column on the left (transport, pattern letters A-H, copy / clear, steps, tempo, MIDI clock, core clock, the voice page, Hit / Flam / Edit tools, Fill, the step editor) and the sequence on the right (beat ruler, eight lanes of square pads, a slim accent lane, the song strip). The beat and arrangement loader is a ribbon across the top.
 - `src/synths/seq/lanes.js`: the eight-lane view. A lane says which row of the stored pattern it edits; a kit with more than eight voices is shown a page at a time (the 808's sixteen are two pages; picking a voice on the drum machine switches to its page). Storage, the engine's pattern format, share codes and the scheduler are unchanged.
 - `src/synths/seq/LaneGrid.jsx`: the sequence view, driven only by lanes (index, short, long, colour), so it knows nothing about drums.
 - To carry eight parallel sequencers: a lane becomes a track with its own target (drum machine, bass, pad), pattern, length and rate; the adapter that builds lanes changes (a `trackLanes(bank)` next to `drumLanes`), the grid does not. Still open: per-track rate / division in `scheduler.js` (today one clock steps every row, with per-voice lengths), a track-level target assignment and a mode per track (drum, note, chord).
 
-### Track mode and patterns (2026-11-06, uncommitted)
+### Track mode and patterns (2026-11-06)
 - **Track page** (fourth encoder page): the selected voice's own Length, Rate (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 against the sixteenth grid), Direction (forward, reverse, ping-pong, random) and Level. `src/seq/core.js` `trackWindow` / `directedIndex` do the timing: a track's own steps that begin inside a grid step, each at its own pace, read in its direction; swing follows the track's own steps. Stored per pattern as `bank.trackPlay[pattern][track] = { div, dir }` (`cleanTrackPlay` in bank.js); like locks and track lengths it is core-clock only and not in share links. A lane's name shows a badge when its track is not plain.
 - **Patterns A-H**: a dot for a pattern that holds notes, a green dot for the one playing, a pulse for the one that plays next (a pattern picked while playing starts at the end of the loop). Copy is armed, then a letter is tapped to put the pattern there with its length, tempo, step values and track settings (`seq.copyTo`). Clear also clears the track settings.
 - Not yet: pattern names editable on the display, per-track copy, a pattern-change quantize setting, a per-track playhead (the pads light as each voice plays, but the one playhead still follows the grid), swing per track.
 
-### Arranger, 64 patterns and arrangement files (2026-11-06, uncommitted)
+### Arranger, 64 patterns and arrangement files (2026-11-06)
 - **Separation of duties**: the sequencer owns patterns (layer 1-8 x letter A-H, so 1A to 8H, 64 in all; previous / next pattern; previous / next song block), the **arranger** (third, movable device under the sequencer) owns the song and its loop: a display and four encoders (page Song: Scroll, Zoom, Loop in, Loop out; page Block: Pattern, Repeats, Move), the block strip, Song and Loop switches. Selecting a block in the arranger makes its pattern the one being edited.
 - **Bank**: `normalizeBank` / `blankBank` in `bank.js`; a bank of eight patterns (older storage, an arrangement recipe, an old share link) is filled up to 64. `loopIn` / `loopOut` are song block indexes; the scheduler starts at the loop in and wraps at the loop out. The engine's own sequencer still holds only the first eight patterns (layer 1); patterns past the eighth play on the core clock only.
 - **Files, not links**: Save arrangement / Open in the top bar write and read a JSON file (`arrangementFile.js`, format `calmbgm-drum-arrangement` v1): all patterns (empty ones as null), step values, track settings, song and loop, the machine's sound and the effects rack. The page keeps its own copy in the browser's storage as before. The Share drums button is gone; old `#drum=` links still open (they decode into the first layer); `encodeDrumState` in share.js is now unused by the page.
 - Not yet: pattern names editable on the display, per-track playhead, a quantize setting for pattern changes, copy / paste of a song block or a whole layer, the 303 page on the 64-pattern bank.
 
-### Four keys, modes (2026-11-06, uncommitted)
+### Four keys, modes (2026-11-06)
 The sequencer's buttons are four keys whose meaning follows the mode, to stop the button count growing. Steps mode: Pattern, Voices (next eight), Tool (Hit / Flam / Edit, cycling), Fill (hold). Pattern mode (Pattern pressed; pressed again it closes): the step grid becomes the 8x8 pattern grid (layers by letters, `PatternGrid.jsx`) and the keys become Copy (then tap the destination), Clear, Load. Load takes a loop from the beats library through the display (Style and Loop encoders; Load again puts it into the lit pattern, with its tempo and swing). Whole arrangements load from the arranger's top ribbon. Layer and Pattern are also encoders on the display's first page.
 
-### The grid keeps its place (2026-11-06, uncommitted)
+### The grid keeps its place (2026-11-06)
 Pattern mode no longer swaps the grid for another one. `LaneGrid.jsx` draws the same eight rows and sixteen columns in both modes and only changes what they mean: in steps mode a pad is a step; in pattern mode a row is a layer and the first eight columns are the letters, so a pad is a pattern (lit: being edited, grey dot: holds notes, green dot: playing, pulse: plays next), and the lane buttons pick a layer. Over the pads, four small displays (one per beat) show 1 2 3 4, or in pattern mode the pattern being edited, its name, its length and its tempo. Left of each lane button is a small display: the voice, the note it plays and any own length / rate / direction (steps mode), or the layer and how many of its patterns hold notes (pattern mode). Free room for more (levels, mute, lock indicators) and more modes (a note-and-chord view for the later targets).
 
-### Second key row, mute mode, wider layout (2026-11-06, uncommitted)
+### Second key row, mute mode, wider layout (2026-11-06)
 - Keys: row one is Pattern, Voices, Tool (Hit / Flam), Fill; row two is Edit (its own switch), Mute, and two bays left empty. In pattern mode row one is Pattern, Copy, Clear, Load and row two is idle.
 - The display's pages follow the work: Pattern and Track by default; Step and Step 2 replace them only while Edit is on and a lit step is picked (so no pages are wasted when no step is selected); Load while a loop is being chosen.
 - Mute mode: tap a voice row (the lane button, its display or any pad in the row) to mute or unmute it. It is the same mute set as the drum machine's M buttons; muted rows are dimmed everywhere, and the lane display says MUTED / PLAYING while the mode is on.
 - The four displays over the pads are left aligned with room for three lines (beat or pattern first; the others free, for example for chord names of a progression later).
 - Layout: no fixed 1500 px width any more; pads are 36 px and the two devices take the width they need (the desk zooms).
 
-### Steps carry their own properties (2026-11-06, uncommitted)
+### Steps carry their own properties (2026-11-06)
 No tool modes (no Hit / Flam / Accent / Edit keys). Tapping an empty pad adds a note and picks it; a tap on a lit pad picks it; a tap on the picked pad removes it; dragging carries on adding (or removing). While a lit step is picked the display's pages become Step (Velocity, Type = Hit / Flam, Chance, Ratchet), Step 2 (Nudge, Tune, Decay, Accent) and Step 3 (When: the loop condition), keeping Voice; the voice buttons only select, and Perf plays. Accent is a per-step property that applies to every voice at that step (the 808's accent row, still stored as the pattern's last row); a step with accent shows a small bar on the top lane. Keys: Pattern, Voices, Mute, Perf / Fill.
 
-### Draw and Edit layers, selections (2026-11-06, uncommitted; replaces the tap-to-pick scheme above)
+### Draw and Edit layers, selections (2026-11-06; replaces the tap-to-pick scheme above)
 - **Draw layer** (default): a single tap on a pad adds a note, a single tap on a lit pad removes it, dragging carries on; a new note is selected so its properties come up on the display. A voice's button selects the voice only; Perf plays it.
 - **Edit layer** (the Edit key): a tap on a pad selects it (tapping the only selected pad again clears), a voice's button selects its whole row, a column head selects the whole column (all voices); **Shift** (hold the key or the keyboard's Shift) adds to the selection (and takes a whole group out if it is all in). The encoders edit everything selected at once; a property the selection disagrees on reads MIX, and setting it sets all. Selecting empty pads does nothing to them: properties apply to the lit steps (`seq.setLocks` writes them in one commit); the display says how many of the selection hold notes.
 - **Column heads** sit in the lower edge of the four displays over the pads, one per column, showing the step's accent as three bars. In the draw layer a tap cycles that column's accent (off, low, mid, high); in the edit layer it selects the column. Accent is a column property (it applies to every voice at that step), edited with the Accent encoder on Step 2 for the selected columns. The accent bars on the top lane are gone.
 - `src/synths/seq/selection.js` holds the selection helpers (keys, row and column keys, shift toggling, describing a selection, the value a selection agrees on); `LaneGrid.jsx` now only draws and reports taps (step, step drag, lane, column) and the page decides what they mean.
 
-### Column key; the column page (2026-11-06, uncommitted; replaces the column heads above)
+### Column key; the column page (2026-11-06; replaces the column heads above)
 The strip of column heads in the displays over the pads is gone. Selecting a column is a key (Column, next to Edit and Shift): with it on, a tap on any pad selects that pad's whole column for every voice (Shift adds columns; a voice's button selects its row). The accent is shown, when a pattern has any, in the second line of the four displays, one mark per column aligned with the pads, not as a row of its own. What a column carries besides its notes is a list the machine declares (`COLUMN_PARAMS` in DrumPage.jsx: the drum machine has its Accent) shown on the display's Column page for the selected columns, so a synth target can list its own per-column properties (velocity scale, mod wheel, ...) there without changing the interface. Step 2 now has Nudge, Tune, Decay, When.
 
-### One way to edit, loudness by brightness (2026-11-06, uncommitted; replaces the Column page above)
+### One way to edit, loudness by brightness (2026-11-06; replaces the Column page above)
 A column is only another way to select steps (the Column key): every page edits the lit steps in the selection, whether it is a pad, a row, a column or several of them, so there is no separate column-level setting and no accent control of its own; loudness is a step's velocity. A lit pad's brightness shows it (`--lv`: the velocity, 0.8 when none is set, plus a little for any accent a loaded loop carries in its accent row, which still plays as before). The white dot for "this step has values" and the accent marks in the top displays are gone. If a synth target later needs properties that belong to a whole column (not to its notes), they can get a page again.
 
-### Accent folded into velocity; transport (2026-11-06, uncommitted)
+### Accent folded into velocity; transport (2026-11-06)
 - **Fold**: `foldAccent(kit)` (kits.js) is the bank `migrate` hook on every way a bank comes in (browser storage, loops, arrangements, files, old links): each lit step gets the velocity that keeps the accent's contrast (highest accent 1.0, 0.84, 0.68, unaccented 0.52 in a pattern that had accents; an existing velocity is scaled by the same factor) and the accent row is emptied, so loudness is only velocity and the fold is a no-op the second time. Pad brightness is the velocity (full when none is set). The Groove page's Accent encoder became Tempo.
 - **Scheduler** (`src/seq/scheduler.js`): `pause()` / `resume()` keep the place; `stop()` forgets it; `stepBy(±1)` plays the next step (or the one before the last) while stopped or paused and moves the place while running; `gotoBlock(i)` / `gotoPattern(p)`; bank flags `linear` (go on through the patterns that have notes, wrapping, instead of repeating the one being edited) and `holdBlock` (stay on the song's current block). `useCoreClock` exposes play / pause / resume / stop / stepBy / goto and `paused`.
 - **UI**: the sequencer has one row of Play, Pause, Stop and Loop (lit: stay on this pattern; off: go on linearly). The arranger has two rows under the song strip: Play, Pause, Stop, Loop block / Prev, Step back, Step on, Next (Prev and Next go to the song's previous or next block when the song is on, otherwise the previous or next pattern, and the pattern being edited follows). With the core clock off only Play, Pause and Stop work (on the engine's own clock).
 
-### Voice window, fill notes, Track on selection, two transport scopes (2026-11-06, uncommitted)
+### Voice window, fill notes, Track on selection, two transport scopes (2026-11-06)
 - **Voice window**: the Voices key is gone; a knob in the corner above the voice displays slides the window of eight lanes over the voices a row at a time (`drumLaneWindow`, `revealRow` in lanes.js), with "4-11 ▲3 ▼5" beside it. Picking a voice anywhere scrolls it into view. The same window will scroll octaves or notes on a synth target.
 - **Buttons play, displays select**: a voice's button plays it; the display beside it selects it (for the Voice and Track pages). In the edit and column layers both select the row; in mute mode both mute. Perf makes the pads play their voice.
 - **Fill**: notes carry a condition (`cond` in the step values). Fill edit (key): tap an empty pad for a note that plays only in a fill (dotted), tap a note for one that does not play in a fill (striped), tap either again to undo it (a fill-only note is removed). Outside fill edit a tap on a fill-only or not-in-fill note makes it an ordinary note that always plays. The Fill key (hold) is the fill itself: fill-only notes join in (and show solid) and not-in-fill notes drop out. A flam is now a pad with a dark grace-note notch, no longer stripes.
@@ -247,14 +247,14 @@ Compared with the OXI One (specs from retailer listings and memory, not its manu
 6. **Live performance tools.** Transpose, rotate, etc. Need an instrument that can be transposed, so after the track modes.
 
 
-### Longer patterns (2026-11-06, uncommitted)
+### Longer patterns (2026-11-06)
 - A pattern may be 1-64 steps. Rows are stored in whole pages of 16 (`capacityFor`; `validPattern` accepts 16/32/48/64 wide rows, all equal); `setLength` grows them when needed and never shrinks them, so steps past a shortened length are kept, only dimmed. Per-step values and per-track lengths accept steps up to 63.
 - The grid still shows 16 columns: a window starting at `colEff`, moved a beat (4 steps) at a time by the Page knob next to the Voices knob. The four displays over the pads read bar.beat and the first step of their beat when the pattern is longer than one bar. While playing, the window follows the playhead page by page (display: FOLLOW) until the knob is turned; double-click it to follow again and go back to the start. `LaneGrid` takes `offset` and `pages`; all handlers still receive absolute step numbers; the playhead is hidden while outside the window (`--off`, `data-out`).
 - The engine's own sequencer plays only the first 16 steps of a pattern (commands and length are clamped); the core clock, which is the default, plays all of it.
 - Checked in headless Chrome on /synths/tr808/: a 40-step pattern, the window following 0 -> 16 -> 24 and wrapping, no console errors.
 - Not yet: bar/beat labels for track lengths other than the pattern's, a pattern length stepper in whole bars, Euclidean / random generators (next).
 
-### Generators (2026-11-06, uncommitted)
+### Generators (2026-11-06)
 - `src/seq/generate.js` (pure, seedable; tests in `generate.test.js`): `bjorklund` / `euclid(pulses, steps, rotation)`, `randomRow(length, density)`, `mutateRow(row, amount)` (drops, nudges a note a step either way, grows a few new ones around the same density), `tile`.
 - UI: a fifth display page, **Gen** (Mode Euclid / Random / Mutate; Pulses / Density / Amount; Rotate for Euclid; Cell = how many steps one pass covers, repeated to fill the row, 0 = the row's own length) and no key of its own: tapping the Gen tab again generates (a separate button shifted the layout). It fills the selected rows, or the selected voice's row when nothing is selected, over each row's own length. The output is ordinary notes: a note that stays keeps its type and step values, one that goes takes them with it. Each press of Random / Mutate is a new roll; there is no undo yet (nothing else in the sequencer has one).
 - Whole-row selections and the "row" description now cover the pattern's length, not 16 steps.

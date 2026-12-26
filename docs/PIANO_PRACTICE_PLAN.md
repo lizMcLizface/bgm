@@ -1,6 +1,6 @@
 # Piano Practice Plan
 
-Written 2026-12-09. Phase 0 built the same day (uncommitted, untried with a real MIDI keyboard); the rest is plan.
+Written 2026-12-09. Phase 0 built the same day (untried with a real MIDI keyboard); each section below says what of it is built.
 
 **Goal:** a MIDI piano practice page that sets challenges (scales and patterns in given orders, chords and
 their transpositions, playing to tempo, dynamics, ear work, later reading) and scores them from what the
@@ -74,7 +74,7 @@ Rules:
 | Backing band at a fixed key and tempo, dynamics | the generator, sequencer lanes, drum machines; `settings.push` |
 | Clock | `src/seq/clock.js` |
 | Prompt runs | `src/input/exercise.js` (guitar; the pattern carries over) |
-| Progress and levels | `src/app/quests/` (uncommitted) |
+| Progress and levels | `src/app/quests/` |
 | Piano sound | the Measured Grand |
 | A local-only page | the `/input` entry in `vite.config.js` and `tools/checkPublicBuild.mjs` |
 
@@ -137,7 +137,7 @@ are rough: S a day or two, M about a week, L more.
 Done when a player can run "diatonic sevenths in D major" from lit keys to "IM7 in D" and the tiers move by
 the rules; `judge` and spelling have unit tests.
 
-**Built 2026-12-09 (uncommitted).** `practice/index.html` → `src/practice/` (local build only, like `/input`):
+**Built 2026-12-09.** `practice/index.html` → `src/practice/` (local build only, like `/input`):
 `chords.js` (items, spelling from `spellScale`, the six tiers, prompts and judge targets), `mastery.js`
 (per-item records, 3 up / 2-in-4 down, hints, in-order and mixed picking), `PracticeKeys.jsx` (solid,
 outlined, dimmed, root, held, and right / wrong / missing marks after an answer), `PracticePage.jsx`
@@ -208,7 +208,7 @@ it. A clean run's hiccup is tied to the crossing it falls on ("where the right-h
 Done when a scale at a set tempo gives believable timing, evenness and velocity scores, and the loop
 isolates a planted hiccup in a simulated take.
 
-**Started 2026-12-09 (uncommitted), brought forward for the chord drill** (user's call: judge against a
+**Started 2026-12-09, brought forward for the chord drill** (user's call: judge against a
 visual and audible metronome, not raw speed). `src/app/session/metronome.js`: clicks scheduled ahead on the
 AudioContext clock, and `heardContextTime`, which maps a press (performance.now) to the context time then
 reaching the speakers through `getOutputTimestamp` (falling back to subtracting the output latency), so
@@ -279,7 +279,7 @@ played-back phrase.
 
 Done when a week of short sessions builds a review queue and a diary that read sensibly.
 
-**Sessions started 2026-12-09 (uncommitted)**, shaped by the user: one session whenever there is time,
+**Sessions started 2026-12-09**, shaped by the user: one session whenever there is time,
 nothing tied to days, no accounts, light progress tracking. A session is 5, 10, 15 or 30 minutes on the drill
 picked above (locked while it runs) and always has the same shape (`sessionPlan.js`):
 recall (chords seen longest ago first, no hints), learn (Wait for me, mixed, chords still being learned plus at
@@ -556,6 +556,21 @@ Checked with synthetic plucks through the real page, not yet with an instrument.
 **Next:** chords by strum from the existing chord check; tab for songs; bends, slides, hammer-ons and picking marks on
 the tab (shown, not judged). `/input` stays as the bench for tuning the detector.
 
+## 6b. Built 2026-12-23 to 26
+
+- **Sessions for everything** (`sessionPlan.js` `sessionItem`): scales, intervals and guitar or bass drills are session
+  steps like chords and songs, each with its own record.
+- **Backing band** (`backing.js`, `BandBar.jsx`): drums and bass under timed chord and strum runs, following the chords,
+  and **Play along** (`JamView.jsx`), a progression to improvise over, not judged.
+- **Strummed guitar chords** (`strums.js`, `StrumDrill.jsx`): the microphone hears whether the chord was right and, on the
+  beat, whether it was in time; a wrong strum is shown string by string. Passes at 0.7 of the match (`/input` uses 0.85,
+  which refused 61 of 345 correct synthesised grips; 0.7 refuses one). It hears poorly when a string that should be muted
+  rings with a note the chord has anyway (about 42% get through); the card says so.
+- **Progressions through all keys** (`voiceLeading.js`, `ProgressionBoard.jsx`): scored on right chords and on how little
+  the hand moves, against the closest shape there is. Key order up in fourths, fifths, semitones or at random.
+
+Checked with synthetic plucks and simulated keys through the real page, not with an instrument.
+
 ## 7. Testing
 
 - Everything that judges is pure and unit-tested with simulated note streams: early and late notes,
@@ -573,7 +588,6 @@ the tab (shown, not judged). `/input` stays as the bench for tuning the detector
 - **Hand separation** is heuristic; crossed hands and close spreads will confuse it.
 - **Chords played as spreads**: a chord counts once all its notes are down within a small window (about 80 ms,
   to tune); the window must not swallow fast broken chords.
-- **The quest system is uncommitted**; Phase 5's quests depend on it landing.
 - **Phones** are out of scope (CPU, and MIDI on phones is rare).
 - **Order with Session Mode**: the shared core is built here first; guitar and bass then add their
   sources to it.

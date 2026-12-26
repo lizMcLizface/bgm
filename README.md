@@ -39,7 +39,7 @@ synthesised with the Web Audio API; there are no samples.
 - Sections: every few phrases the piece moves between intro, build, full
   and breakdown - voices come and go, the lead plays more or less, and
   (optionally) the voices darken in intros and breakdowns and open up in Full
-- Presets in the top row: 46 soundscapes in a browsable window (categories,
+- Presets in the top row: 148 soundscapes in a browsable window (categories,
   search, cards) - cozy, night, focus, ambience, sub-light cruising,
   console nostalgia and dig-farm-repeat - each setting key, scale, feel,
   drums, ambience and every voice's sound at once; switched while playing.
@@ -83,6 +83,13 @@ synthesised with the Web Audio API; there are no samples.
   the start. The same phrase and settings always make the same music, and
   a link can name one: `calmbgm.com/?phrase=rainy+sunday`. The address bar
   keeps the settings but not the phrase; "Copy link" pins it
+- Save MIDI: the same piece as notes for a music program - a track per voice
+  heard, tempo, key, chords and sections marked - as played or exactly on the beat
+- Undo and redo (header buttons, Ctrl+Z / Ctrl+Shift+Z) for everything that
+  changes the music: settings, rules, sounds, volumes, presets, Randomize
+- Practice page at `/practice/`: chords, intervals, scales, songs and sessions
+  for piano (MIDI), guitar and bass (microphone), with a backing band; see
+  [the plan](docs/PIANO_PRACTICE_PLAN.md)
 - Pause resumes at the next bar; randomizing or changing settings (time
   signature too) changes what comes next without starting over; ⏮ goes
   back to the start, ◀ ▶ step a chord, ◀◀ ▶▶ a progression - forward

@@ -22,7 +22,7 @@ done the first two and part of the game display:
 | Playable fingering | `src/app/heroFingering.js` (Viterbi over shapes within a 4-fret reach), `voicing: guitar` for pads |
 | Live input | MIDI keyboard via `useLivePlay` / `holdNote` / `midiHeld` in `src/app/Tracks.jsx` |
 | Band dynamics | The Intensity setting, `settings.push` (`src/app/composition/push.js`) |
-| Progress and levels | The quest system in `src/app/quests/` (uncommitted) |
+| Progress and levels | The quest system in `src/app/quests/` |
 | Scale and position theory | In uncaged: `src/fretboard/patterns.js` (CAGED matching, shape scoring), `src/scales/` (scale tables) |
 
 Still missing: a common note-input stream, scoring, detection from audio, practice-material lanes, and the
@@ -68,7 +68,7 @@ known notes:
 
 Detectors are pure modules under `src/input/` with unit tests on synthetic plucks. Stage 3 reuses them.
 
-**Built 2026-11-24 (uncommitted).** `input/index.html` → `src/input/`: `pitch.js` (decimate + YIN every
+**Built 2026-11-24.** `input/index.html` → `src/input/`: `pitch.js` (decimate + YIN every
 10 ms), `notes.js` (onsets, note on/off, legato), `spectrum.js` (16384-point spectrum, chroma, per-string
 presence against the expected grip), `positions.js` (N-notes-per-string positions, E/A/D grips, bass
 arpeggios), `exercise.js` (prompt runs), `engine.js` (device, channel, meters, 30 s take buffer, playing a
@@ -166,7 +166,6 @@ changes and distortion may stay weaker.
   headphones, and should warn when the input matches the app's own output.
 - **Phone CPU.** The Pixel 8 Pro is already CPU-bound on playback. Audio detection may need to be
   desktop-only at first, or run on a lighter backing.
-- **Quest system is uncommitted.** Stage 5 depends on it landing.
 
 ## 5. Open questions for the user
 
