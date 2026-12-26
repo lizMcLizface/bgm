@@ -6,7 +6,7 @@
 // in this browser only.
 
 import { MAX_TIER } from './chords';
-import { SHAPE_TOP } from './mastery';
+import { SHAPE_TOP, nextItem } from './mastery';
 
 export const SESSION_LENGTHS = [5, 10, 15, 30];
 
@@ -21,23 +21,26 @@ const SPLITS = {
 export const NEW_PER_SESSION = { 5: 2, 10: 3, 15: 3, 30: 4 };
 
 export const BLOCKS = {
-    recall: { label: 'Recall', text: 'Chords from earlier sessions, longest ago first. No hints: this shows what stuck.' },
-    learn: { label: 'Learn', text: 'No time pressure. A few new chords mixed in with the ones still being learned.' },
-    tempo: { label: 'Tempo', text: 'Learned chords with the metronome. Start a run when ready.' },
-    close: { label: 'Close', text: 'How it went, and a note for next time if you like.' },
+    recall: { label: 'Recall', text: (what) => `${what[0].toUpperCase()}${what.slice(1)}s from earlier, longest ago first. No hints: this shows what stuck.` },
+    learn: { label: 'Learn', text: (what) => `No time pressure. A few new ${what}s mixed in with the ones still being learned.` },
+    tempo: { label: 'Tempo', text: (what) => `${what === 'pattern' ? 'Patterns you have played' : `Learned ${what}s`} with the metronome. Start a run when ready.` },
+    close: { label: 'Close', text: () => 'How it went, and a note for next time if you like.' },
 };
+
+/** What a session asks for, by drill: one of them in words. */
+export const SESSION_ITEM = { chords: 'chord', intervals: 'interval', scales: 'pattern' };
 
 /**
  * The blocks of a session. A block with nothing to do gives its time to learn: no recall before any chord has been
- * seen, no tempo before two chords are past lit keys. With nothing left to learn either, learn becomes mixed review.
+ * seen, no tempo before `enough` (two chords past lit keys, one scale pattern played). With nothing left to learn either, learn becomes mixed review.
  * @param {number} minutes - one of SESSION_LENGTHS
  * @param {{ seen: number, ready: number }} state - chords of the drill asked before (as a shape or in this key), and past lit keys
  * @returns {Array<{ id: string, sec: number }>}
  */
-export function planSession(minutes, { seen, ready }) {
+export function planSession(minutes, { seen, ready, enough = 2 }) {
     const s = { ...(SPLITS[minutes] ?? SPLITS[15]) };
     if (!seen) { s.learn += s.recall; s.recall = 0; }
-    if (ready < 2) { s.learn += s.tempo; s.tempo = 0; }
+    if (ready < enough) { s.learn += s.tempo; s.tempo = 0; }
     return [
         ...['recall', 'learn', 'tempo'].filter((id) => s[id] > 0).map((id) => ({ id, sec: s[id] * 60 })),
         { id: 'close', sec: 0 },
@@ -54,13 +57,32 @@ export function recallQueue(items, records) {
  * up to the session's limit (those already brought in this session count). With nothing in either, every chord.
  * @returns {{ pool: Array<object>, fresh: Array<object> }} - fresh: new chords this call would bring in
  */
-export function learnPool(items, records, { newCap, introduced }) {
-    const learning = items.filter((i) => records[i.id]?.seen && records[i.id].tier < MAX_TIER);
+export function learnPool(items, records, { newCap, introduced, maxTier = MAX_TIER }) {
+    const learning = items.filter((i) => records[i.id]?.seen && records[i.id].tier < maxTier);
     const room = Math.max(0, newCap - introduced.size);
     const fresh = items.filter((i) => !records[i.id]?.seen && !introduced.has(i.id)).slice(0, room);
     const met = items.filter((i) => introduced.has(i.id) && !learning.includes(i));
     const pool = [...learning, ...met, ...fresh];
     return { pool: pool.length ? pool : items, fresh };
+}
+
+/**
+ * The next item of a block, for any drill.
+ * @param {object} s - the session: { recall: ids left, newCap, introduced }; recall and introduced are used up here
+ * @param {'recall'|'learn'|'tempo'} block
+ * @param {{ items: object[], views: Record<string, object>, maxTier: number, ready: (item: object) => boolean }} deck - the drill's items, a record for each, and which are ready for the metronome
+ * @returns {object|null} null: the block has nothing left to ask
+ */
+export function sessionItem(s, block, deck, lastId = null, random = Math.random) {
+    const { items, views, maxTier } = deck;
+    if (block === 'recall') {
+        while (s.recall.length) { const id = s.recall.shift(), item = items.find((i) => i.id === id); if (item) return item; }
+        return null;
+    }
+    if (block === 'tempo') return nextItem(items.filter(deck.ready), views, lastId, 'mixed', random);
+    const item = nextItem(learnPool(items, views, { newCap: s.newCap, introduced: s.introduced, maxTier }).pool, views, lastId, 'mixed', random);
+    if (item && !views[item.id]?.seen) s.introduced.add(item.id);
+    return item;
 }
 
 /** Progress over every drill: chord shapes met and learned (mastery.js SHAPE_TOP), chords in a key at the top of the ladder. */

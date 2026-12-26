@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WALKS, IV_TIERS, IV_MAX, HOWS, intervalItems, startNotes, makeIntervalPrompt, startIntervalAttempt, intervalStep, describeMiss, intervalMarks, aName, planStart, keyPcs } from './intervals';
 import Score from './songs/Score.jsx';
 import HelpLevels from './HelpLevels.jsx';
+import { SessionBlock } from './SessionPanel.jsx';
 import { Choice, Chips } from './Choice.jsx';
 import { keyFifthsFor } from './scales';
 import { INTERVALS } from './lessons';
@@ -30,8 +31,9 @@ import { nextItem, newRecord, shownTier } from './mastery';
  * @param {object} props.stream
  * @param {string[]} props.names - a name per pitch class
  * @param {(cue: object) => void} props.onCue
+ * @param {object|null} [props.session] - a practice session's part (PracticePage drillSession): it picks each interval
  */
-export default function IntervalDrill({ settings, onSettings, onTier, tonic, scaleId, order, startTier, records, taught, lessonsFirst = true, onAnswer, onLesson, stream, names, onCue }) {
+export default function IntervalDrill({ settings, onSettings, onTier, tonic, scaleId, order, startTier, records, taught, lessonsFirst = true, onAnswer, onLesson, stream, names, onCue, session = null }) {
     const items = useMemo(() => intervalItems(settings), [settings]);
     const known = (n) => !!taught[`interval|${n}`] || items.some((i) => i.n === n && records[i.id]);
     const ready = useMemo(() => (lessonsFirst ? items.filter((i) => known(i.n)) : items), [items, taught, records, lessonsFirst]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -50,7 +52,7 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
     const prompt = useMemo(() => (current ? make(current, shownTier(views[current.item.id], current.hints)) : null), [current, views, names]); // eslint-disable-line react-hooks/exhaustive-deps
     const nextPrompt = useMemo(() => (upcoming ? make(upcoming, shownTier(views[upcoming.item.id], 0)) : null), [upcoming, views, names]); // eslint-disable-line react-hooks/exhaustive-deps
     const range = (WALKS[settings.range] ?? WALKS.home).range;
-    live.current = { current, upcoming, feedback, prompt, ready, views, starts, order, key, inKey, walk, range };
+    live.current = { current, upcoming, feedback, prompt, ready, views, starts, order, key, inKey, walk, range, session };
 
     const place = (item, prevEnd, prevStart) => {
         const { starts: s, key: k, inKey: ik, walk: w } = live.current;
@@ -59,14 +61,14 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
     const endOf = (c) => (!c ? null : c.place.midis ? c.place.midis[c.place.midis.length - 1] : c.place.start + (c.item.dir === 'up' ? 1 : -1) * c.item.n * (c.place.count - 1));
     // the next one: the one previewed (started from where the last answer really ended), and a new preview after it
     const ask = useCallback((lastId = null, lastEnd = null, lastStart = null) => {
-        const { ready: list, views: v, order: o, upcoming: up } = live.current;
+        const { ready: list, views: v, order: o, upcoming: up, session: s } = live.current;
         // what "Up next" showed is what comes, exactly there
         const shown = up && list.some((i) => i.id === up.item.id);
-        const item = shown ? up.item : nextItem(list, v, lastId, o);
-        const cur = item ? { item, place: shown ? up.place : place(item, lastEnd, lastStart), hints: 0, scored: false } : null;
+        const item = s ? s.next(lastId) : shown ? up.item : nextItem(list, v, lastId, o);
+        const cur = item ? { item, place: shown && !s ? up.place : place(item, lastEnd, lastStart), hints: 0, scored: false } : null;
         // written through at once, so a second ask in the same moment (start-up) sees them and keeps the preview
         setCurrent(cur); live.current.current = cur;
-        const after = cur ? nextItem(list, v, cur.item.id, o) : null;
+        const after = cur && !s ? nextItem(list, v, cur.item.id, o) : null;
         const up2 = after ? { item: after, place: place(after, endOf(cur), cur.place.start) } : null;
         setUpcoming(up2); live.current.upcoming = up2;
         setFeedback(null); attempt.current = null;
@@ -76,8 +78,8 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
         ask(c?.item.id ?? null, endOf(c), c?.place.start ?? null);
     }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
     // a new setting starts again; the first interval taught starts the drill
-    useEffect(() => { live.current.upcoming = null; setUpcoming(null); ask(); }, [items, starts, inKey, walk, settings.range, ask]);
-    useEffect(() => { if (!live.current.current && ready.length) ask(); }, [ready.length, ask]);
+    useEffect(() => { live.current.upcoming = null; setUpcoming(null); ask(); }, [items, starts, inKey, walk, settings.range, session?.key, ask]);
+    useEffect(() => { if (!live.current.current && ready.length && !live.current.session) ask(); }, [ready.length, ask]);
 
     useEffect(() => stream.subscribe((e) => {
         const { current: cur, feedback: fb, prompt: p } = live.current;
@@ -112,8 +114,8 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
 
     return (
         <div className={`pr-card intervals${result ? (result.ok ? ' ok' : ' miss') : ''}`}>
-            <IntervalBar settings={settings} onSettings={onSettings} anyKey={tonic === 'all'} />
-            {!showing && <div className="pr-empty">
+            {session ? <SessionBlock session={session} /> : <IntervalBar settings={settings} onSettings={onSettings} anyKey={tonic === 'all'} />}
+            {!showing && !session && <div className="pr-empty">
                 <div className="pr-prompt long">{items.length ? 'New intervals start with a lesson' : 'Pick some intervals'}</div>
                 {items.length > 0 && <>
                     <p className="pr-lesson-text">Each interval is introduced first: how many half steps it is, how it looks and sounds, and playing it once.</p>
@@ -121,7 +123,7 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
                 </>}
             </div>}
             {showing && <>
-                <HelpLevels tiers={IV_TIERS} value={showing.tier} offer={record?.offer} onPick={pick} onDismiss={() => pick(null)} />
+                <HelpLevels tiers={IV_TIERS} value={showing.tier} offer={record?.offer} disabled={session?.block === 'recall'} onPick={pick} onDismiss={() => pick(null)} />
                 <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
                 {showing.cue.text && <div className="pr-sub">{showing.cue.text}</div>}
                 <div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>
@@ -138,10 +140,10 @@ export default function IntervalDrill({ settings, onSettings, onTier, tonic, sca
                 </div>
                 <div className="pr-actions">
                     <button onClick={askNext}>Skip</button>
-                    {waiting.length > 0 && <button className="small pr-more" onClick={() => onLesson(waiting.slice(0, 3))}>{waiting.length} new interval{waiting.length > 1 ? 's' : ''} waiting: lesson</button>}
+                    {waiting.length > 0 && !session && <button className="small pr-more" onClick={() => onLesson(waiting.slice(0, 3))}>{waiting.length} new interval{waiting.length > 1 ? 's' : ''} waiting: lesson</button>}
                 </div>
             </>}
-            {items.length > 0 && <div className="pr-ivgrid">
+            {items.length > 0 && !session && <div className="pr-ivgrid">
                 {rows.map((dir) => (
                     <div className="pr-row" key={dir}>
                         <span className="pr-rowkey">{dir === 'up' ? '↑' : '↓'}</span>

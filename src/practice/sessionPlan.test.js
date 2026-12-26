@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planSession, recallQueue, learnPool, overallProgress, ago, addToLog, parseBackup, makeBackup, LOG_MAX } from './sessionPlan';
+import { planSession, recallQueue, learnPool, sessionItem, overallProgress, ago, addToLog, parseBackup, makeBackup, LOG_MAX } from './sessionPlan';
 import { newRecord } from './mastery';
 import { MAX_TIER } from './chords';
 
@@ -14,6 +14,7 @@ describe('session plan', () => {
     it('a first session has no recall, and no tempo until two chords are learned', () => {
         expect(planSession(10, { seen: 0, ready: 0 })).toEqual([{ id: 'learn', sec: 600 }, { id: 'close', sec: 0 }]);
         expect(planSession(10, { seen: 4, ready: 1 }).map((b) => b.id)).toEqual(['recall', 'learn', 'close']);
+        expect(planSession(10, { seen: 4, ready: 1, enough: 1 }).map((b) => b.id)).toEqual(['recall', 'learn', 'tempo', 'close']);
     });
     it('five minutes has no tempo block', () => {
         expect(planSession(5, { seen: 5, ready: 5 }).map((b) => b.id)).toEqual(['recall', 'learn', 'close']);
@@ -43,6 +44,26 @@ describe('recall and learn pools', () => {
     it('with everything at the top tier, learn becomes review of every chord', () => {
         const records = Object.fromEntries(items.map((i) => [i.id, rec(MAX_TIER)]));
         expect(learnPool(items, records, { newCap: 3, introduced: new Set() }).pool).toHaveLength(5);
+    });
+});
+
+describe('the next item of a block', () => {
+    const deck = (records, extra = {}) => ({ items, views: Object.fromEntries(items.map((i) => [i.id, records[i.id] ?? newRecord()])), maxTier: 3, ready: (i) => (records[i.id]?.seen ?? 0) > 0, ...extra });
+    it('recall runs through its queue once, passing over items the drill no longer has', () => {
+        const s = { recall: ['b', 'gone', 'a'], introduced: new Set(), newCap: 2 }, d = deck({});
+        expect([1, 2, 3].map(() => sessionItem(s, 'recall', d)?.id ?? null)).toEqual(['b', 'a', null]);
+    });
+    it('learn brings in no more new items than the session allows, on a ladder of any height', () => {
+        const s = { recall: [], introduced: new Set(), newCap: 2 }, d = deck({ a: rec(3), b: rec(1) });
+        const asked = new Set();
+        for (let i = 0, last = null; i < 60; i++) { last = sessionItem(s, 'learn', d, last).id; asked.add(last); }
+        expect([...asked].sort()).toEqual(['b', 'c', 'd']); // a is at the top; e would be a third new one
+        expect([...s.introduced].sort()).toEqual(['c', 'd']);
+    });
+    it('tempo asks only what is ready for it', () => {
+        const s = { recall: [], introduced: new Set(), newCap: 2 };
+        expect(sessionItem(s, 'tempo', deck({ c: rec(0) })).id).toBe('c');
+        expect(sessionItem(s, 'tempo', deck({}))).toBe(null);
     });
 });
 

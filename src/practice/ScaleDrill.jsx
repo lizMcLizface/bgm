@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Choice, Toggle } from './Choice.jsx';
 import HelpLevels from './HelpLevels.jsx';
+import { SessionBlock } from './SessionPanel.jsx';
 import { tiersFor, isFret, inputLag, SC_MAX, DEFAULT_SC, PATTERNS, HANDS, ARP_DEGREES, ARP_SHAPES, DEFAULT_ARP, groupSize, patternLabel, scaleSong, scaleTitle, scaleItems, makeScalePrompt, startScaleAttempt, scaleStep, progress, liveCue, cueAt, describePass, describeScaleMiss, describeSlips, scaleMarks, evenness, describeEvenness, fingeringLine, STUMBLE } from './scales';
 import { FIFTHS, keyName } from './chords';
 import { nextItem, newRecord, shownTier } from './mastery';
@@ -256,9 +257,14 @@ function TempoBar({ timed, tempo, busy, onTempo, onTimed }) {
     );
 }
 
-export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, onTempo, stream, onCue, ensureAudio, delays, inputBar }) {
+/** Passes on one pattern in a session's tempo part before it moves on. */
+const SESSION_PASSES = 3;
+
+export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleId, order, records, onAnswer, onTempo, stream, onCue, ensureAudio, delays, inputBar, session = null }) {
     const tonics = useMemo(() => (tonic === 'all' ? FIFTHS : [tonic]), [tonic]);
-    const items = useMemo(() => scaleItems(settings, { tonics, scaleId }), [settings, tonics, scaleId]);
+    // the same list as long as it names the same patterns: a new tempo or click setting must not go back to the first one
+    const list = scaleItems(settings, { tonics, scaleId }), listKey = list.map((i) => i.id).join();
+    const items = useMemo(() => list, [listKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const startTier = Math.min(settings.startTier ?? 0, SC_MAX);
     const views = useMemo(() => Object.fromEntries(items.map((i) => [i.id, records[i.id] ?? newRecord(startTier)])), [items, records, startTier]);
 
@@ -269,7 +275,7 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     const live = useRef({});
     const prompt = useMemo(() => (current ? makeScalePrompt(current.item, shownTier(views[current.item.id], current.hints), { fingers: settings.fingers !== false }) : null), [current, views, settings.fingers]);
     const timedMode = settings.play === 'timed';
-    live.current = { current, attempt, feedback, prompt, items, views, order, strict: settings.strict, timedMode };
+    live.current = { current, attempt, feedback, prompt, items, views, order, strict: settings.strict, timedMode, session };
 
     // ---- on the beat -----------------------------------------------------------------------------------
     const timed = { ...DEFAULT_SC.timed, ...settings.timed }, tempoKey = String(timed.notesPerBeat);
@@ -299,9 +305,17 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
             const out = climb(tempo, summary.outcome, { target: timed.target, auto: timed.climb, played: summary.bpm });
             onTempo(current.item, tempoKey, out.tempo);
             setPass({ ...summary, prompt, change: out.change, next: out.tempo.bpm });
+            if (session) { // a few passes on each pattern, and none started once the time is up
+                session.onRun({ count: summary.notes, clean: summary.inTime, bpm: summary.bpm });
+                passes.current++;
+                if (session.over() || passes.current >= SESSION_PASSES) return false;
+            }
             return timed.repeat && !(timed.climb && out.change === 'target');
         },
     });
+    // a session's clock runs through a run and the rests inside it
+    const passes = useRef(0), running = !!line.view || line.waiting;
+    useEffect(() => { live.current.session?.onRunning(running); return () => live.current.session?.onRunning(false); }, [running]);
     // a new card clears the last pass, but the end of a loop leaves its result up; a loop just asked for starts itself
     const keepPass = useRef(false), autoStart = useRef(false);
     useEffect(() => {
@@ -316,13 +330,14 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
     };
 
     const ask = useCallback((lastId = null) => {
-        const { items: list, views: v, order: o } = live.current;
-        const item = nextItem(list, v, lastId, o);
+        const { items: list, views: v, order: o, session: s } = live.current;
+        const item = s ? s.next(lastId) : nextItem(list, v, lastId, o);
+        passes.current = 0;
         setCurrent(item ? { item, hints: 0, scored: false } : null);
         setFeedback(null); setAttempt(null);
     }, []);
     const askNext = useCallback(() => ask(live.current.current?.item.id ?? null), [ask]);
-    useEffect(() => { ask(); }, [items, ask]);
+    useEffect(() => { ask(); }, [items, session?.key, ask]);
 
     const timer = useRef(0);
     useEffect(() => () => clearTimeout(timer.current), []);
@@ -379,10 +394,10 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
 
     return (
         <div className={`pr-card scales${isFret(settings) ? ' frets' : ''}${result ? (result.clean ? ' ok' : result.ok ? '' : ' miss') : ''}`}>
-            <PatternBar settings={settings} onSettings={onSettings} scaleId={scaleId} inputBar={inputBar} />
+            {session ? <><SessionBlock session={session} />{inputBar}</> : <PatternBar settings={settings} onSettings={onSettings} scaleId={scaleId} inputBar={inputBar} />}
             {!showing && <div className="pr-empty"><div className="pr-prompt long">Pick a pattern</div></div>}
             {showing && <>
-                <HelpLevels tiers={tiersFor(showing.item)} value={showing.tier} offer={record?.offer} onPick={pick} onDismiss={() => pick(null)} />
+                <HelpLevels tiers={tiersFor(showing.item)} value={showing.tier} offer={record?.offer} disabled={session?.block === 'recall'} onPick={pick} onDismiss={() => pick(null)} />
                 <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
                 <div className="pr-sub">{showing.cue.text}</div>
                 {<div className="pr-how"><b>{showing.cue.how.label}</b><span>{showing.cue.how.text}</span></div>}
@@ -405,10 +420,10 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
                     </div>
                     {pass?.hit > 0 && !line.view && <BeatStrip pass={pass} prompt={pass.prompt} />}
                     <div className="pr-actions">
-                        {line.view || line.waiting ? <button onClick={line.stop}>Stop</button> : <button className="primary" onClick={line.start}>{pass?.loop && !loop ? 'Play the whole run' : pass ? 'Again' : 'Start'}</button>}
+                        {line.view || line.waiting ? <button onClick={line.stop}>Stop</button> : <button className={session && passes.current >= SESSION_PASSES ? '' : 'primary'} onClick={line.start}>{pass?.loop && !loop ? 'Play the whole run' : pass ? 'Again' : 'Start'}</button>}
                         {!loop && !pass?.loop && pass?.hit > 0 && pass.spot && <button onClick={() => startLoop(pass.spot)} title={`Only the notes around it, ${2 * TEMPO_STEP} bpm slower, climbing back as they come out clean`}>Loop the trouble spot</button>}
                         {loop && <button onClick={() => setLoop(null)}>Back to the whole run</button>}
-                        <button onClick={askNext}>Next pattern</button>
+                        <button className={session && passes.current >= SESSION_PASSES ? 'primary' : ''} onClick={askNext}>Next pattern</button>
                     </div>
                 </> : <>
                 <div className="pr-slot">
@@ -428,7 +443,7 @@ export default function ScaleDrill({ settings, onSettings, onTier, tonic, scaleI
                 </div>
                 </>}
             </>}
-            {items.length > 0 && <div className="pr-ivgrid">
+            {items.length > 0 && !session && <div className="pr-ivgrid">
                 {tonics.map((t) => (
                     <div className="pr-row" key={t}>
                         <span className="pr-rowkey wide">{keyName(t, scaleId).split(' ')[0]}</span>

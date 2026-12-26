@@ -3,7 +3,7 @@
 // streaks or reminders: a session happens whenever there is time for one. See sessionPlan.js.
 
 import React, { useRef, useState } from 'react';
-import { SESSION_LENGTHS, BLOCKS, overallProgress, ago, makeBackup, parseBackup } from './sessionPlan';
+import { SESSION_LENGTHS, SESSION_ITEM, BLOCKS, overallProgress, ago, makeBackup, parseBackup } from './sessionPlan';
 
 const clock = (sec) => { const s = Math.max(0, Math.ceil(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -28,13 +28,16 @@ export function SessionPanel({ session, log, records, onStart, onNext, onEnd, st
             <div className="pr-lengths">
                 {SESSION_LENGTHS.map((m) => <button key={m} disabled={!onStart} onClick={() => onStart(m)}>{m} min</button>)}
             </div>
-            <p className="pr-small">{onStart ? 'Recall, learn, tempo, then a short close, on the drill set above. The clock runs only while you play.' : 'Sessions run the chord drill for now: switch Practise to Chords to start one.'}</p>
+            <p className="pr-small">{onStart ? 'Recall, learn, tempo, then a short close, on the drill set above. The clock runs only while you play.' : 'Songs have their own next steps: switch Practise to Chords, Intervals or Scales for a session.'}</p>
             {last && <p className="pr-last">Last time, {ago(last.at)}: {last.drill}, {last.clean} of {last.asked} clean{last.fresh ? `, ${last.fresh} new` : ''}.
                 {last.note && <span className="pr-note">Your note: “{last.note}”</span>}</p>}
             <Progress log={log} progress={p} state={state} onRestore={onRestore} />
         </div>
     );
 }
+
+/** On a drill's card: which part of the session this is, in place of the drill's settings. */
+export const SessionBlock = ({ session }) => <div className="pr-block"><b>{BLOCKS[session.block].label}</b> {session.text}</div>;
 
 function SessionProgress({ session: s, onNext, onEnd }) {
     const timed = s.blocks.filter((b) => b.sec > 0), total = timed.reduce((a, b) => a + b.sec, 0);
@@ -55,7 +58,7 @@ function SessionProgress({ session: s, onNext, onEnd }) {
                 })}
             </div>
             {block.id !== 'close' && <p className="pr-clock">
-                {s.paused ? <em>paused: play to go on</em> : left > 0 ? <><b>{clock(left)}</b> left in {BLOCKS[block.id].label.toLowerCase()}</> : <>time's up: {block.id === 'tempo' ? 'finishing this run' : 'after this chord'}</>}
+                {s.paused ? <em>paused: play to go on</em> : left > 0 ? <><b>{clock(left)}</b> left in {BLOCKS[block.id].label.toLowerCase()}</> : <>time's up: {block.id === 'tempo' ? 'finishing this run' : 'after this ' + SESSION_ITEM[s.kind]}</>}
             </p>}
             {block.id !== 'close' && <div className="pr-actions">
                 <button className="small" onClick={onNext}>{s.index + 1 < s.blocks.length - 1 ? `On to ${BLOCKS[s.blocks[s.index + 1].id].label.toLowerCase()}` : 'On to the close'}</button>
@@ -130,10 +133,10 @@ export function SessionClose({ session: s, stats, last, onDone }) {
             <div className="pr-tier"><span>Close · {s.minutes} minute session · {s.drill}</span></div>
             <div className="pr-prompt long">{stats.asked ? `${stats.clean} of ${stats.asked} clean` : 'Nothing played this time'}</div>
             <dl className="pr-summary-dl">
-                <div><dt>chords played</dt><dd>{stats.asked}</dd></div>
-                <div><dt>new chords</dt><dd>{s.introduced.size}</dd></div>
+                <div><dt>{SESSION_ITEM[s.kind]}s played</dt><dd>{stats.asked}</dd></div>
+                <div><dt>new {SESSION_ITEM[s.kind]}s</dt><dd>{s.introduced.size}</dd></div>
                 <div><dt>help levels changed</dt><dd>{stats.ups} to less help · {stats.downs} to more</dd></div>
-                <div><dt>tempo</dt><dd>{best ? `${best.clean} of ${best.count} clean at ${best.bpm} bpm` : '–'}</dd></div>
+                <div><dt>tempo</dt><dd>{best ? `${best.clean} of ${best.count} ${s.kind === 'scales' ? 'notes in time' : 'clean'} at ${best.bpm} bpm` : '–'}</dd></div>
                 <div><dt>time playing</dt><dd>{clock(s.active)}</dd></div>
             </dl>
             {last && stats.asked > 0 && <p className="pr-help">Last time ({ago(last.at)}) {pct(last.clean, last.asked)}% clean, this time {pct(stats.clean, stats.asked)}%.</p>}

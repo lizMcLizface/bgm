@@ -26,7 +26,7 @@ import ChordBar from './ChordBar.jsx';
 import HelpLevels from './HelpLevels.jsx';
 import { Choice, Toggle } from './Choice.jsx';
 import { SessionPanel, SessionClose } from './SessionPanel.jsx';
-import { planSession, recallQueue, learnPool, NEW_PER_SESSION, addToLog, BLOCKS } from './sessionPlan';
+import { planSession, recallQueue, sessionItem, NEW_PER_SESSION, SESSION_ITEM, addToLog, BLOCKS } from './sessionPlan';
 import { PROGRESSIONS, progressionItem, itemKeys } from './chords';
 import { DRILL_FAMILIES, modeLabel, splitScaleId, TIERS, MAX_TIER, drillItems, makePrompt, describeChord, keyName, keyboardNames, spelledOctave, FIFTHS, shapeId, leftKey, INVERSION_SHORT, inversionOrder, figuredNumeral } from './chords';
 import { pickItemTier, setTier, dismissOffer, nextItem, shownTier, readyForTempo, itemView, itemViews, applyAnswer, migrateRecords, recordAnswer, newRecord } from './mastery';
@@ -167,7 +167,7 @@ export default function PracticePage() {
     const lessonFinish = () => {
         const l = lesson;
         setLesson(null);
-        if (l.after === 'session') { ask(l.items[0]); return; }
+        if (l.after === 'session') { if (l.items.length) ask(l.items[0]); return; } // the interval drill comes back and asks for the one just taught
         setView('drill');
         if (l.after === 'intervals') return; // the interval drill picks the new ones up itself
         quiz.current = l.items.map((i) => i.id);
@@ -352,36 +352,55 @@ export default function PracticePage() {
     const ivWaiting = ivMode ? [...new Set(ivItems.map((i) => i.n))].filter((n) => !taught[`interval|${n}`] && !ivItems.some((i) => i.n === n && records[i.id])) : [];
 
     // ---- practice session ------------------------------------------------------------------------------
-    const drillLabel = (d) => `${d.tonic === 'all' ? 'All keys' : keyName(d.tonic, d.scaleId).split(' ')[0]} ${modeLabel(d.scaleId).replace(/ \(.*\)/, '')} ${d.size === 4 ? 'sevenths' : 'triads'}${d.inversions === 'named' ? ', inversions' : ''}${d.leftHand && d.leftHand !== 'none' ? `, left hand ${d.leftHand === 'bass' && d.inversions === 'named' ? 'slash bass' : 'root'}` : ''}`;
+    const drillLabel = (d) => d.kind === 'chords' ? chordDrillLabel(d) : `${d.tonic === 'all' ? 'All keys' : keyName(d.tonic, d.scaleId).split(' ')[0]} ${modeLabel(d.scaleId).replace(/ \(.*\)/, '')} ${d.kind === 'intervals' ? 'intervals' : isFret(d.sc) ? `${d.sc.instrument} patterns` : 'patterns'}`;
+    const chordDrillLabel = (d) => `${d.tonic === 'all' ? 'All keys' : keyName(d.tonic, d.scaleId).split(' ')[0]} ${modeLabel(d.scaleId).replace(/ \(.*\)/, '')} ${d.size === 4 ? 'sevenths' : 'triads'}${d.inversions === 'named' ? ', inversions' : ''}${d.leftHand && d.leftHand !== 'none' ? `, left hand ${d.leftHand === 'bass' && d.inversions === 'named' ? 'slash bass' : 'root'}` : ''}`;
+    // what a session draws from, whatever the drill: its items, a record for each, and which can take the metronome
+    const deck = () => {
+        const { drill: d, records: recs } = live.current;
+        if (d.kind === 'chords') { const v = itemViews(live.current.items, recs, d.startTier); return { items: live.current.items, views: v, maxTier: MAX_TIER, enough: 2, ready: (i) => readyForTempo(v[i.id]) }; }
+        const scales = d.kind === 'scales', maxTier = scales ? SC_MAX : IV_MAX;
+        const list = scales ? scaleItems(d.sc, { tonics: d.tonic === 'all' ? FIFTHS : [d.tonic], scaleId: d.scaleId }) : intervalItems(d.iv);
+        const v = Object.fromEntries(list.map((i) => [i.id, recs[i.id] ?? newRecord(Math.min((scales ? d.sc : d.iv).startTier ?? 0, maxTier))]));
+        return { items: list, views: v, maxTier, enough: 1, ready: (i) => scales && v[i.id].seen > 0 }; // a scale's metronome shows the notes too: played once is enough
+    };
+    const setPlay = (kind, value) => { if (kind === 'chords') setD({ play: value }); else if (kind === 'scales') setSc({ play: value }); };
     const enterBlock = (s, index) => {
         const now = Date.now();
         Object.assign(s, { index, used: 0, lastActive: now, lastTick: now });
         const block = s.blocks[index];
-        setD({ play: block.id === 'tempo' ? 'timed' : block.id === 'close' ? s.prevPlay : 'wait' });
-        setTimedCue(null);
-        if (block.id === 'recall') s.recall = recallQueue(live.current.items, itemViews(live.current.items, live.current.records, live.current.drill.startTier));
-        if (block.id === 'recall' || block.id === 'learn') pickNext(s, null);
+        setPlay(s.kind, block.id === 'tempo' ? 'timed' : block.id === 'close' ? s.prevPlay : 'wait');
+        setTimedCue(null); setLesson(null); s.taught = null;
+        if (block.id === 'recall') { const { items: list, views: v } = deck(); s.recall = recallQueue(list, v); }
+        // the other drills ask for their items themselves (drillSession)
+        if (s.kind === 'chords' && (block.id === 'recall' || block.id === 'learn')) pickNext(s, null);
         if (block.id === 'close') ask(null);
         setTick((t) => t + 1);
     };
     const advance = (s) => enterBlock(s, Math.min(s.index + 1, s.blocks.length - 1));
     const pickNext = (s, lastId) => {
-        const { items: list, records, drill: d } = live.current, recs = itemViews(list, records, d.startTier);
-        const block = s.blocks[s.index];
-        if (block.id === 'recall') {
-            const id = s.recall.shift();
-            if (!id) { advance(s); return; }
-            ask(list.find((i) => i.id === id));
-            return;
-        }
-        const { pool } = learnPool(list, recs, { newCap: s.newCap, introduced: s.introduced });
-        const item = nextItem(pool, recs, lastId, 'mixed');
-        if (item && !recs[item.id].seen) s.introduced.add(item.id);
+        const item = sessionItem(s, s.blocks[s.index].id, deck(), lastId);
+        if (!item) { advance(s); return; }
         // a chord new to the player gets its lesson first, inside the session
-        if (item && live.current.drill.lessonsFirst && !introduced(item, taughtRef.current, records)) { ask(null); startLessonRef.current([item], 'session'); return; }
+        if (live.current.drill.lessonsFirst && !introduced(item, taughtRef.current, live.current.records)) { ask(null); startLessonRef.current([item], 'session'); return; }
         ask(item);
     };
     sessionFns.current.advance = advance;
+    // the interval and scale drills ask here for each item; null: the part is over (the next one follows with a new key)
+    sessionFns.current.item = (lastId) => {
+        const s = sess.current, block = s?.blocks[s.index];
+        if (!s || block.id === 'close') return null;
+        if (s.taught) { const item = s.taught; s.taught = null; return item; }
+        if (s.used >= block.sec) { advance(s); return null; }
+        const d = deck(), items = d.items.filter((i) => !s.left.has(i.n));
+        const item = sessionItem(s, block.id, { ...d, items: items.length ? items : d.items }, lastId);
+        if (!item) { advance(s); return null; }
+        const known = s.kind !== 'intervals' || !live.current.drill.lessonsFirst || s.left.has(item.n) || taughtRef.current[`interval|${item.n}`] || d.items.some((i) => i.n === item.n && live.current.records[i.id]);
+        if (known) return item;
+        s.taught = item;
+        const { tonic, scaleId } = live.current.drill;
+        startLessonRef.current([], 'session', intervalPages(item.n, { tonic: tonic === 'all' ? 0 : tonic, scaleId }));
+        return null;
+    };
     const taughtRef = useRef(taught); taughtRef.current = taught;
     const startLessonRef = useRef(startLesson); startLessonRef.current = startLesson;
     sessionFns.current.next = (lastId) => {
@@ -391,9 +410,10 @@ export default function PracticePage() {
     };
     const startSession = (minutes) => {
         startAudio();
-        const seen = items.filter((i) => views[i.id].seen).length, ready = items.filter((i) => readyForTempo(views[i.id])).length;
-        const s = { minutes, blocks: planSession(minutes, { seen, ready }), newCap: NEW_PER_SESSION[minutes], introduced: new Set(), tempo: [], tempoRunning: false,
-            prevPlay: drill.play, startedAt: Date.now(), active: 0, drill: drillLabel(drill) };
+        const d = deck(), seen = d.items.filter((i) => d.views[i.id].seen).length, ready = d.items.filter(d.ready).length;
+        // left: intervals whose lesson was left early, not brought up again this session
+        const s = { kind: drill.kind, left: new Set(), taught: null, minutes, blocks: planSession(minutes, { seen, ready, enough: d.enough }), newCap: NEW_PER_SESSION[minutes], introduced: new Set(), tempo: [], tempoRunning: false,
+            prevPlay: scMode ? drill.sc.play : drill.play, startedAt: Date.now(), active: 0, drill: drillLabel(drill) };
         sess.current = s;
         setSession({ asked: 0, clean: 0, ups: 0, downs: 0 });
         enterBlock(s, 0);
@@ -402,7 +422,7 @@ export default function PracticePage() {
         const s = sess.current;
         if (!s) return;
         if (s.blocks[s.index].id === 'close') return;
-        if (!live.current.session.asked) { sess.current = null; setD({ play: s.prevPlay }); ask(nextItem(items, views, null, drill.order)); setTick((t) => t + 1); return; }
+        if (!live.current.session.asked) { sess.current = null; setPlay(s.kind, s.prevPlay); setLesson(null); ask(nextItem(items, views, null, drill.order)); setTick((t) => t + 1); return; }
         enterBlock(s, s.blocks.length - 1);
     };
     const finishSession = (note) => {
@@ -432,6 +452,9 @@ export default function PracticePage() {
     const onTempoRunEnd = useCallback((sum) => { if (sess.current && sum.count) sess.current.tempo.push(sum); }, []);
     live.current.session = session;
     const inSession = sess.current, block = inSession?.blocks[inSession.index];
+    const drilling = !inSession || block.id !== 'close'; // the interval and scale drills run in a session too
+    const drillSession = inSession && drilling ? { key: `${inSession.startedAt}|${inSession.index}`, block: block.id, text: BLOCKS[block.id].text(SESSION_ITEM[inSession.kind]),
+        next: sessionFns.current.item, onRunning: onTempoRunning, onRun: onTempoRunEnd, over: () => sess.current?.used >= block.sec } : null;
 
     // ---- controls ---------------------------------------------------------------------------------------
     // the player's own level for this chord (null: the offer waved away)
@@ -519,13 +542,13 @@ export default function PracticePage() {
 
             <main className="pr-main">
                 {lesson ? <LessonView lesson={lesson} stream={stream} onIndex={lessonIndex} onPassed={lessonPassed} onPlayed={lessonPlayed} onFinish={lessonFinish}
-                    onLeave={() => { const after = lesson.after; setLesson(null); if (after === 'session') sessionFns.current.next(null); }} /> :
+                    onLeave={() => { const after = lesson.after; setLesson(null); if (after === 'session') { const s = sess.current; if (s.taught) { s.left.add(s.taught.n); s.taught = null; } else sessionFns.current.next(null); } }} /> :
                 view === 'delay' && !inSession ? <div className="pr-card"><DelayCheck ensureAudio={startAudio} stream={stream} delays={delays} onDelays={changeDelays} /></div> :
                 view === 'scale' && !inSession ? <ScaleView tonic={scaleTonic} scaleId={drill.scaleId} size={drill.size} onCue={setScaleCue} onSound={sound} /> :
                 songMode && !inSession ? <SongView stream={stream} onCue={setSongCue} onRoll={setSongRoll} playNote={playNote} ensureAudio={startAudio} delays={delays} /> :
-                scMode && !inSession ? <ScaleDrill settings={drill.sc} onSettings={setSc} onTier={onScTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} onTempo={onScTempo} stream={stream} onCue={setScCue} ensureAudio={startAudio} delays={delays}
+                scMode && drilling ? <ScaleDrill session={drillSession} settings={drill.sc} onSettings={setSc} onTier={onScTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} records={records} onAnswer={onScAnswer} onTempo={onScTempo} stream={stream} onCue={setScCue} ensureAudio={startAudio} delays={delays}
                     inputBar={onNeck ? <InputBar input={input} instrument={drill.sc.instrument} names={keyNames} /> : null} /> :
-                ivMode && !inSession ? <IntervalDrill settings={drill.iv} onSettings={setIv} onTier={onIvTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} startTier={drill.iv.startTier ?? 0}
+                ivMode && drilling ? <IntervalDrill session={drillSession} settings={drill.iv} onSettings={setIv} onTier={onIvTier} tonic={drill.tonic} scaleId={drill.scaleId} order={drill.order} startTier={drill.iv.startTier ?? 0}
                     records={records} taught={taught} lessonsFirst={drill.lessonsFirst} onAnswer={onIvAnswer} onLesson={startIntervalLesson} stream={stream} names={keyNames} onCue={setIvCue} /> :
                 block?.id === 'close' ? <SessionClose session={inSession} stats={session} last={log.sessions?.[0]} onDone={finishSession} /> :
                 timed ? <TimedRun settings={drill.timed} onSettings={(patch) => setD({ timed: { ...drill.timed, ...patch } })} ensureAudio={startAudio} stream={stream} delays={delays}
@@ -539,7 +562,7 @@ export default function PracticePage() {
                         <div className="pr-actions"><button className="primary" onClick={() => startLesson(waiting.slice(0, LESSON_BATCH))}>Start: {waiting.slice(0, LESSON_BATCH).map((i) => describeChord(i).symbol).join(', ')}</button></div>
                     </div>}
                     {showing && <>
-                        {block && <div className="pr-block"><b>{BLOCKS[block.id].label}</b> {BLOCKS[block.id].text}</div>}
+                        {block && <div className="pr-block"><b>{BLOCKS[block.id].label}</b> {BLOCKS[block.id].text('chord')}</div>}
                         <HelpLevels tiers={TIERS} value={showing.tier} offer={record?.offer} how={showing.cue.inversion ?? ''} disabled={block?.id === 'recall'}
                             onPick={(t) => pickChordTier(t)} onDismiss={() => pickChordTier(null)} />
                         <div className={`pr-prompt${showing.cue.title.length > 22 ? ' long' : ''}`}>{showing.cue.title}</div>
@@ -599,7 +622,7 @@ export default function PracticePage() {
                         {scMode && !onNeck && <Toggle on={drill.sc.sheet !== false} onChange={(v) => setSc({ sheet: v })} title="The run on a staff, the note due now in colour">Staff</Toggle>}
                         {scMode && !onNeck && <Toggle on={drill.sc.fingers !== false} onChange={(v) => setSc({ fingers: v })} title="Fingers worked out for each key, pattern and hand: in the notes, on the staff and on the keys">Fingering</Toggle>}
                     </div>
-                    <SessionPanel session={inSession} log={log} records={records} onStart={chordMode ? startSession : null} onNext={() => advance(inSession)} onEnd={endSession}
+                    <SessionPanel session={inSession} log={log} records={records} onStart={songMode ? null : startSession} onNext={() => advance(inSession)} onEnd={endSession}
                         state={{ drill, records, log, lessons: taught }} onRestore={(data) => { if (data.drill) setDrill(mergeDrill(data.drill)); setRecords(migrateRecords(data.records)); setLog(data.log ?? {}); setTaught(loadTaught(data)); }} />
                     {chordMode && <h2>This drill</h2>}
                     {chordMode && <ProgressGrid items={items} views={views} currentId={current?.item.id} isReady={(i) => !drill.lessonsFirst || introduced(i, taught, records)}
@@ -610,7 +633,7 @@ export default function PracticePage() {
             </main>
 
             {songMode && songRoll && view === 'drill' && !lesson && !inSession && <SongRoll song={songRoll.song} hands={songRoll.hands} at={songRoll.at} clock={songRoll.clock} />}
-            {onNeck && view === 'drill' && !lesson && !inSession && scCue.fret ? <div className="pr-neck"><Fretboard {...scCue.fret} detected={held.length ? held[held.length - 1] : null} wrong={scCue.marks?.[held[held.length - 1]] === 'wrong'} /></div>
+            {onNeck && view === 'drill' && !lesson && drilling && scCue.fret ? <div className="pr-neck"><Fretboard {...scCue.fret} detected={held.length ? held[held.length - 1] : null} wrong={scCue.marks?.[held[held.length - 1]] === 'wrong'} /></div>
                 : <PracticeKeys names={drill.names ? keyNames : null} chordRoot={cue.chordRoot ?? (timed ? timedCue?.chord.root : chord?.root) ?? 0} tonic={(timed ? timedCue?.item.tonic : ivMode ? null : scMode ? scCue.tonic : songMode ? songCue.tonic : current?.item.tonic) ?? scaleTonic} exact={cue.exact} outline={cue.outline} dim={cue.dim} root={cue.root} left={cue.left ?? []} fingers={cue.fingers ?? {}} counts={cue.counts ?? {}} held={held} marks={timed || page || view !== 'drill' ? {} : ivMode || scMode || songMode ? cue.marks ?? {} : feedback?.marks ?? {}} next={timed && timedNext && timedNext.tier <= 2 ? [...timedNext.cue.exact, ...timedNext.cue.outline, ...timedNext.cue.root] : []} onDown={screenDown} onUp={screenUp} />}
             <p className="pr-foot">{onNeck ? `Play the connected ${drill.sc.instrument}. A MIDI keyboard or the computer keys work here too.` : 'Play on a MIDI keyboard, click the keys, or use the computer keys (A W S E D F T G Y H U J K, Z / X for the octave).'}</p>
         </div>
