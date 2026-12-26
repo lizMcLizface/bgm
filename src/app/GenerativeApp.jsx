@@ -48,6 +48,7 @@ const firstVisit = !linkedView && !tourSeen() && !minimalTourSeen() && readPref(
 import { RoleButtons, TrackStrip, PatternButtons, useLivePlay, DRUM_KEY_HINT } from './Tracks';
 import { INSTRUMENTS, anchorStrings, stringLetter } from './MiniFretboard';
 import { linkedBlockOptions } from './patternDefaults';
+import { createUndoHistory } from './undoHistory';
 import { defaultSettings, shareFromLocation, sharePath, shareUrl, newSeed } from './settings';
 // The sound window brings the DIY and classic synths with it: loaded on the first ✎.
 const SoundWindow = lazy(() => import('./editor/SoundWindow'));
@@ -648,6 +649,10 @@ const PART_TITLE = 'Turn this part on or off. Turning it on also starts playing.
 // Space plays / stops - unless typing, or on a control Space presses itself.
 const spaceTarget = (target) => target && (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'SUMMARY', 'A'].includes(target.tagName) || target.isContentEditable);
 // Typing targets only: [ and ] still work with a button focused (the preset browser's trigger is one).
+// A setting's name for the undo button: its label where the key does not read as one.
+const SETTING_NAMES = { bpm: 'Tempo', tonic: 'Key', mode: 'Scale', meter: 'Time signature', barsPerChord: 'Bars per chord', ambienceShape: 'Ambience', bus: 'Shared effects', drumKit: 'Drum sounds', push: 'Intensity' };
+const settingName = (key) => SETTING_NAMES[key] ?? key.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
 const typingTarget = (target) => target && (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable);
 
 const octaveLabel = (o) => (o === 0 ? 'Default' : `${o > 0 ? '+' : '−'}${Math.abs(o)} octave${Math.abs(o) > 1 ? 's' : ''}`);
@@ -826,6 +831,12 @@ const GenerativeApp = () => {
     const [saving, setSaving] = useState(null);
     const [settings, setSettings] = useState({ ...gen.settings });
     const [ruleFocus, setRuleFocus] = useState(null);
+    // Undo (undoHistory.js): each action calls remember() before it changes anything; travel() puts a capture back.
+    const undoSteps = useRef(null);
+    undoSteps.current ??= createUndoHistory();
+    const [steps, setSteps] = useState({ undo: null, redo: null });
+    const captureRef = useRef(null);
+    const remember = (label, key = null) => { undoSteps.current.remember(label, () => captureRef.current(), key); setSteps(undoSteps.current.next); };
     const prepareTourStep = useCallback(step => {
         setWelcoming(false);
         if (step.rulePage) setRuleFocus(previous => ({ page: step.rulePage, revision: (previous?.revision ?? 0) + 1 }));
@@ -837,6 +848,7 @@ const GenerativeApp = () => {
     const changeRule = (id, choice) => {
         emitQuest('rule', { id });
         const rule = RULES.find(r => r.id === id), previous = bookRef.current;
+        remember(rule?.label ?? rule?.name ?? 'a rule', `rule:${id}`);
         const rules = { ...previous.rules }, baseline = { ...previous.baseline };
         if (choice) {
             if (rule.path && !baseline[id]) baseline[id] = baselineChoice(rule, gen.settings);
@@ -858,6 +870,7 @@ const GenerativeApp = () => {
         emitQuest('rule', { id });
         const group = GROUPS.find(g => g.id === id), previous = bookRef.current;
         if (!group || value !== null && group.validate(value) === undefined) return;
+        remember('a rule', `group:${id}`);
         const groups = { ...previous.groups }, groupBaseline = { ...previous.groupBaseline };
         if (value !== null) {
             if (!Object.hasOwn(groupBaseline, id)) groupBaseline[id] = JSON.parse(JSON.stringify(groupValue(gen.settings, group.path)));
@@ -922,6 +935,7 @@ const GenerativeApp = () => {
     const changeMix = (role, patch) => {
         if (patch.mute !== undefined) emitQuest('mute', { role, on: !!patch.mute });
         if (patch.solo !== undefined) emitQuest('solo', { role, on: !!patch.solo });
+        if (patch.mute !== undefined) remember(patch.mute ? 'Mute' : 'Unmute');
         gen.setRoleMix(role, patch);
         setMix((m) => ({ ...m, [role]: { ...m[role], ...patch } }));
         if (patch.mute !== undefined) setSettings((s) => ({ ...s, muted: { ...gen.settings.muted } }));
@@ -994,6 +1008,7 @@ const GenerativeApp = () => {
     const soundArmedBefore = useRef(null);
     const editSound = (role) => {
         emitQuest('editor', { role });
+        remember('Sound editing'); // no step at all if nothing is changed there
         if (soundRole === null) soundArmedBefore.current = armed;
         if (role !== 'bus' && !(role === 'perc' && percMachine)) setArmed(role); // (the bus is no voice to play, nor a step-sequencer drum machine)
         setSoundRole(role);
@@ -1084,7 +1099,8 @@ const GenerativeApp = () => {
     }, [gen]);
     useSettingsInUrl(settings, linkPresets, presetSlug, shortIntro, generationChoice, book, perfOn);
     const [sleepLeft, setSleepLeft] = useState(null);
-    const loadSettings = (next) => {
+    const loadSettings = (next, label = 'a change of settings') => {
+        remember(label);
         clearBookSettings(next);
         gen.setMany(next);
         setSettings({ ...gen.settings });
@@ -1092,17 +1108,20 @@ const GenerativeApp = () => {
         if (!(Object.keys(next).length === 1 && 'seed' in next)) setScene('');
     };
     const keepCurrent = () => {
+        remember('Keep this');
         gen.keepCurrent();
         setSettings({ ...gen.settings });
     };
     // the feel pad: a place over the preset, so the preset's name stays
     const changeFeel = (feel) => {
         emitQuest('feel');
+        remember('Feel', 'feel');
         gen.set('feel', feel);
         setSettings((s) => ({ ...s, feel }));
     };
     const update = (key, value) => {
         emitQuest('setting', { key, value });
+        if (key !== 'playMusic' && key !== 'playAmbience') remember(settingName(key), `set:${key}`); // what plays is Play's and Stop's business
         clearBookSettings({ [key]: value });
         gen.set(key, value);
         setSettings((s) => ({ ...s, [key]: value }));
@@ -1113,6 +1132,7 @@ const GenerativeApp = () => {
     const choosePercussionVoice = async id => {
         if(percussionChoice.current)return percussionChoice.current;
         setPercussionBusy(true);
+        remember('Percussion kit');
         // a kit of the generator's own replaces a drum machine
         const loading=(async()=>{if(gen.roles.perc.machine){await gen.setPercussionSource(null);setPercMachine(null);}return gen.loadPercussionVoice(id);})();percussionChoice.current=loading;
         try {
@@ -1144,14 +1164,17 @@ const GenerativeApp = () => {
         const scene = soundScene.current;
         if (!scene) return;
         emitQuest('voice-reset', { role });
+        remember('Reset of a sound');
         loadSceneVoice(role, scene.voices[role], scene.name, false);
     };
     const resetVolume = (role) => {
+        remember('Volume', `volume:${role}`);
         gen.setRoleVolume(role, presetVolumes[role]);
         setSettings((s) => ({ ...s, volumes: { ...gen.settings.volumes } }));
     };
     const setVolume = (role, volume) => {
         emitQuest('volume', { role, dir: Math.sign(volume - (gen.settings.volumes[role] ?? 0)) });
+        remember('Volume', `volume:${role}`);
         gen.setRoleVolume(role, volume);
         setSettings((s) => ({ ...s, volumes: { ...gen.settings.volumes } }));
         setScene(''); // no longer the preset as shipped, so the address carries the settings
@@ -1176,12 +1199,14 @@ const GenerativeApp = () => {
     };
     const applyRefs = (refs) => refs.forEach(({ role, ref }) => applyRef(role, ref).catch((error) => console.error(`Could not load the ${role} sound`, error)));
     const importPreset = (role, name, preset) => {
+        remember('Sound');
         gen.loadRolePreset(role, name, preset);
         gen.roles[role].edited = true;
         patchRole(role, { presetName: name, edited: true });
     };
     const loadPreset = (role, name) => {
         emitQuest('sound', { role });
+        remember('Sound');
         setChangedVoices((c) => ({ ...c, [role]: true }));
         const info = generatedInfo(name);
         if (info?.version === GENERATOR_V3 && name.startsWith('Original ') !== (generationChoice === 'legacy')) {
@@ -1195,8 +1220,8 @@ const GenerativeApp = () => {
         }
         if (gen.loadRolePreset(role, name)) presetLoaded(role, name);
     };
-    const relativeKey = () => loadSettings(randomRelativeKey(gen.settings));
-    const randomizeField = (key) => loadSettings(randomField(key, gen.settings, randomLevel));
+    const relativeKey = () => loadSettings(randomRelativeKey(gen.settings), 'Relative key');
+    const randomizeField = (key) => loadSettings(randomField(key, gen.settings, randomLevel), `Random ${settingName(key).toLowerCase()}`);
     const chords = progressionLength(settings.progression);
     const randomizePreset = (role) => (emitQuest('dice', { role }), loadPreset(role, randomVoiceSound(role, roles[role].presetName, randomLevel)));
     // A procedural sound: info retains recipe version and frozen v3 context.
@@ -1204,6 +1229,7 @@ const GenerativeApp = () => {
     // one voice, { role, ensemble } for a voice of an ensemble (+ version and
     // kind for v2) - levelled to its role's default loudness, onto `target`.
     const loadGeneratedSound = async (target, info) => {
+        remember('New sound');
         setChangedVoices((c) => ({ ...c, [target]: true }));
         setGenerating((g) => ({ ...g, [target]: true }));
         const request = soundRequests.current[target] = (soundRequests.current[target] || 0) + 1;
@@ -1212,7 +1238,7 @@ const GenerativeApp = () => {
             const sound = await prepareSound(info, generationChoice);
             if (soundRequests.current[target] !== request || gen.roles[target].instrument.preset !== previous) return;
             addGeneratedPreset(sound.name, sound.preset, sound.info);
-            loadPreset(target, sound.name);
+            undoSteps.current.quietly(() => loadPreset(target, sound.name)); // the step was taken when it was asked for
         } catch (error) {
             console.error('Could not generate sound', error);
         } finally {
@@ -1243,6 +1269,7 @@ const GenerativeApp = () => {
     // each fits the other's current value; together, the key comes first.
     const randomize = (target, level = randomLevel) => {
         emitQuest('randomize');
+        remember(`Randomize ${target === 'all' ? 'everything' : target}`);
         if (target === 'ambience') {
             update('ambienceShape', randomAmbienceShape(level));
             changeAmbience(randomAmbience(level));
@@ -1466,16 +1493,17 @@ const GenerativeApp = () => {
     // `parts`: 'all', 'composition' (everything but the sounds and the mix) or 'voices' (the sounds only).
     const applyScene = async (picked, options = {}) => {
         if (!picked) return;
+        remember(`Preset “${picked.name}”`);
         if(options.parts!=='composition'&&Object.values(picked.voices).some(v=>typeof v==='string'?findPreset(v)?.wasmVoice:v?.synth?.wasmVoice)&&gen.audioEngine!=='wasm'&&!await audioEngine.choose('wasm',{remember:false}))return;
         sceneBrowseCategory.current = options.browseCategory ?? picked.category;
         if ((options.parts || 'all') === 'all') lastSceneName.current = picked.name;
         if (!(smoothPresets && gen.isRunning && picked.settings.playMusic !== false)) {
-            applySceneNow(picked, options, false);
+            undoSteps.current.quietly(() => applySceneNow(picked, options, false));
             return;
         }
         // (the name shows at once; the music follows at the next chord)
         if ((options.parts || 'all') === 'all') setScene(picked.name);
-        gen.atNextChord(() => applySceneNow(picked, options, true));
+        gen.atNextChord(() => undoSteps.current.quietly(() => applySceneNow(picked, options, true)));
     };
     const applySceneNow = (picked, { exact = false, unsaved = false, parts = 'all', preserveSeed = false }, morph) => {
         soundScene.current = picked;
@@ -1519,6 +1547,63 @@ const GenerativeApp = () => {
         // only the whole of a built-in preset is a preset link
         sceneSlugRef.current = parts === 'all' && SCENES.includes(picked) ? { name: picked.name, slug: sceneSlug(picked.name) } : null;
         setScene(parts === 'all' ? picked.name : '');
+    };
+    // ---- undo: the page as it is, and back to it ---------------------------------------------------------
+    const voiceState = (role) => (roles[role].external ? { external: roles[role].external } : { name: gen.roles[role].presetName, edited: !!gen.roles[role].edited, synth: gen.getRoleBasePreset(role) });
+    captureRef.current = () => ({
+        settings: structuredClone(gen.settings), book: structuredClone(bookRef.current), voices: Object.fromEntries(Object.keys(ROLES).map((role) => [role, voiceState(role)])),
+        machine: percMachine, scene, base: soundScene.current, slug: sceneSlugRef.current, last: lastSceneName.current, changedVoices, scenery: sceneryRef.current, generation: generationChoice,
+        waiting: !!gen.pendingChange || !!gen.pendingVoices?.length || Object.values(generating).some(Boolean),
+    });
+    const travel = (dir) => {
+        const sound = (v) => (v.external ? v.external.ref : v.edited ? v : v.name); // an unedited sound is its name
+        const page = ({ settings: { playMusic, playAmbience, ...rest }, book: b, voices, machine, base }) => JSON.stringify([rest, b, Object.values(voices).map(sound), machine?.ref, base?.name]);
+        const step = undoSteps.current[dir](captureRef.current, (a, b) => page(a) === page(b));
+        setSteps(undoSteps.current.next);
+        if (step) undoSteps.current.quietly(() => restorePage(step.state));
+    };
+    const restorePage = (state) => {
+        // whatever is still on its way from the action undone does not arrive
+        gen.pendingChange = null;
+        gen.pendingVoices = [];
+        Object.keys(ROLES).forEach((role) => { soundRequests.current[role] = (soundRequests.current[role] || 0) + 1; });
+        setGenerating({});
+        const presetBack = state.base !== soundScene.current, playing = gen.anyRunning;
+        const { playMusic, playAmbience, ...rest } = structuredClone(state.settings);
+        soundScene.current = state.base;
+        if (state.base) writeBaseScene(state.base);
+        sceneSlugRef.current = state.slug; lastSceneName.current = state.last;
+        setGenerationChoice(state.generation);
+        applyBook(gen, { rules: {}, baseline: {} });
+        // a preset brings what plays with it; otherwise that stays as it is now
+        gen.setMany(presetBack ? { ...rest, playMusic, playAmbience } : rest);
+        applyBook(gen, state.book);
+        setBook(structuredClone(state.book));
+        setSettings({ ...gen.settings });
+        setMix((m) => Object.fromEntries(Object.entries(m).map(([role, v]) => [role, { ...v, mute: gen.roles[role].mute }])));
+        for (const [role, was] of Object.entries(state.voices)) {
+            const is = voiceState(role);
+            if (is.external ? is.external.ref === was.external?.ref : !was.external && is.name === was.name && is.edited === was.edited && (!is.edited || JSON.stringify(is.synth) === JSON.stringify(was.synth))) continue;
+            if (was.external) { applyRef(role, was.external.ref).catch((error) => console.error(`Could not bring back the ${role} sound`, error)); continue; }
+            gen.loadRolePreset(role, was.name, was.edited ? was.synth : findPreset(was.name) ?? was.synth);
+            gen.roles[role].edited = was.edited;
+            patchRole(role, { presetName: was.name, edited: was.edited });
+        }
+        if (state.machine?.ref !== percMachine?.ref) {
+            if (state.machine) applyRef('perc', state.machine.ref).catch((error) => console.error('Could not bring back the drum machine', error));
+            else { gen.setPercussionSource(null).catch((error) => console.error('Could not restore the kit', error)); setPercMachine(null); }
+        }
+        voiceLayers.current = layersOf(gen.settings);
+        setChangedVoices(state.changedVoices);
+        if (presetBack) setSceneryOptions(state.scenery);
+        setScene(state.scene);
+        setQuickEpoch((n) => n + 1);
+        if (presetBack && playing) {
+            if (gen.settings.playMusic && !gen.isRunning) startPart('playMusic');
+            if (!gen.settings.playMusic && gen.isRunning) gen.stop();
+            if (gen.settings.playAmbience && !gen.ambienceRunning) startPart('playAmbience');
+            if (!gen.settings.playAmbience && gen.ambienceRunning) gen.stopAmbience();
+        }
     };
     // The page as a setup: every setting and, per voice, its name and every synth parameter.
     const captureSetup = (info) => buildSetup({
@@ -1581,7 +1666,7 @@ const GenerativeApp = () => {
     const newVariation = () => {
         emitQuest('randomize');
         seeds.current.push(gen.settings.seed);
-        loadSettings({ seed: newSeed() });
+        loadSettings({ seed: newSeed() }, 'New variation');
     };
     // A phrase's piece, from its start.
     const playPhrase = (seed) => {
@@ -1610,7 +1695,7 @@ const GenerativeApp = () => {
     const [quickEpoch, setQuickEpoch] = useState(0);
     const [quickOpen, setQuickOpen] = useStoredFlag('bgm-desk-open', true);
     const resetQuick = () => {
-        loadSettings(structuredClone(presetQuick));
+        loadSettings(structuredClone(presetQuick), 'Reset');
         setQuickEpoch((n) => n + 1);
         if (soundScene.current && lastSceneName.current === soundScene.current.name) setScene(soundScene.current.name);
     };
@@ -1626,7 +1711,7 @@ const GenerativeApp = () => {
         emitQuest('preset', { name: entry.scene.name, category: entry.scene.category });
         applyScene(entry.scene, { browseCategory: entry.category, preserveSeed: false });
     };
-    handlers.current = { play, stop, toggle, newVariation, previousVariation, stepPreset, move };
+    handlers.current = { play, stop, toggle, newVariation, previousVariation, stepPreset, move, travel };
     useEffect(() => {
         setupMediaSession({
             play: () => handlers.current.play(),
@@ -1635,6 +1720,14 @@ const GenerativeApp = () => {
             previous: () => handlers.current.previousVariation(),
         });
         const onKey = (e) => {
+            // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, unless a text field wants them for its own text
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
+                const field = typingTarget(e.target) && !['range', 'checkbox', 'radio', 'button'].includes(e.target.type) && e.target.tagName !== 'SELECT';
+                if (field || document.querySelector('.gen-pb-backdrop')) return;
+                e.preventDefault();
+                handlers.current.travel(e.key.toLowerCase() === 'y' || e.shiftKey ? 'redo' : 'undo');
+                return;
+            }
             // A window over the page (the preset browser, the sound picker) has its own keys.
             if (document.querySelector('.gen-pb-backdrop') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
             // Shift+[ / Shift+] (often typed as { and }) switch at once instead of at the next chord.
@@ -1708,6 +1801,10 @@ const GenerativeApp = () => {
                     </button>
                 )}
                 <div className="gen-header-tools">
+                    {(steps.undo || steps.redo) && <span className="gen-undo">
+                        <button type="button" className="gen-help" disabled={!steps.undo} onClick={() => travel('undo')} aria-label="Undo" title={steps.undo ? `Undo: ${steps.undo} (Ctrl+Z)` : 'Nothing to undo'}><UndoIcon /></button>
+                        <button type="button" className="gen-help gen-redo" disabled={!steps.redo} onClick={() => travel('redo')} aria-label="Redo" title={steps.redo ? `Redo: ${steps.redo} (Ctrl+Shift+Z)` : 'Nothing to redo'}><UndoIcon /></button>
+                    </span>}
                     <button type="button" className="gen-help" onClick={() => setHelpOpen(true)} title="Quick reference: hover the parts of the page to see what they do"
                         aria-label="Quick reference">?</button>
                     <MasterVolume />

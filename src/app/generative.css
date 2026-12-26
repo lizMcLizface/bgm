@@ -3388,3 +3388,8 @@ body {
 .gen-mood .gen-intensity-meter .up { background: linear-gradient(to right, #f6d36b, var(--gen-intensity-hot)); }
 .gen-mood .gen-intensity-meter .down { background: linear-gradient(to left, #c4b0f5, var(--gen-intensity-cool)); }
 .gen-mood .gen-intensity-name { min-height: 1.2em; }
+
+/* Undo and redo, in the header once there is something to undo */
+.gen .gen-undo { display: inline-flex; gap: 4px; }
+.gen .gen-undo .gen-redo svg { transform: scaleX(-1); }
+.gen .gen-undo button:disabled { opacity: 0.35; }
