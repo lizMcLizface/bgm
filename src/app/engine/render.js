@@ -61,8 +61,10 @@ const until = async (condition, ms) => {
 // (With `bars`, each bar's chord, tempo, section and events too, for drawing the plan.)
 // Every audible note from bar 0 until `seconds`, in seconds, and the
 // section tone's changes ({ time, tone, glide: seconds of the bar }).
-export function planNotes(gen, audible, seconds, ending, bars = null) {
+// (`prepare` may change the planner before it plans: pieceMidi.js.)
+export function planNotes(gen, audible, seconds, ending, bars = null, prepare = null) {
     const planner = gen.planner();
+    prepare?.(planner);
     const notes = [];
     const tones = [];
     const levels = []; // the bars' loudness trims (composition/loudness.js)
@@ -93,12 +95,15 @@ export function planNotes(gen, audible, seconds, ending, bars = null) {
                 start: time,
                 seconds: rubatoTime(planned.rubato, unit, meter.units),
                 units: meter.units,
+                meter,
+                rubato: planned.rubato ?? null,
+                scalePcs: planned.chord.scalePcs,
                 chord: { name: planned.chord.name, numeral: planned.chord.numeral, keyName: planned.chord.keyName },
                 chordStart: Boolean(planned.chordStart),
                 bpm: planned.bpm,
                 section: section ? { type: section.type, start: section.start, bars:section.bars } : null,
                 boundaries:planned.boundaries,
-                events: planned.events.map((e) => ({ role: e.role, midi: e.midi, beat: e.beat, length: e.length })),
+                events: planned.events.map((e) => ({ role: e.role, midi: e.midi, beat: e.beat, length: e.length, velocity: e.velocity })),
             });
         }
         planned.events.forEach((e) => {

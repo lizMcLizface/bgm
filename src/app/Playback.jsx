@@ -66,6 +66,7 @@ export const SleepTimer = ({ generator, running, onLeft = () => {} }) => {
 
 const RECORD_KEY = 'bgm-record-minutes';
 const RECORD_ENDING_KEY = 'bgm-record-ending';
+const MIDI_EXACT_KEY = 'bgm-midi-exact';
 const RECORD_MINUTES = [1, 2, 5, 10, 15, 30, 60];
 
 function download(blob, name) {
@@ -93,6 +94,21 @@ export const Recorder = ({ generator, fileName, onProgress = () => {} }) => {
     const [message, setMessage] = useState('');
     const [started, setStarted] = useState(0);
     const abort = useRef(null);
+    const [exact, setExact] = useState(() => readPref(MIDI_EXACT_KEY, false));
+    const [midiMessage, setMidiMessage] = useState('');
+    useEffect(() => writePref(MIDI_EXACT_KEY, exact), [exact]);
+    const saveMidi = async () => {
+        if (generator.settings.playMusic === false) { setMidiMessage('Only the ambience is on, and it has no notes to save.'); return; }
+        try {
+            const { pieceMidi } = await import('./engine/pieceMidi');
+            const { bytes, notes, bars } = pieceMidi(generator, minutes * 60, { ending, exact });
+            if (!notes) { setMidiMessage('No voice is playing any notes: they are muted or turned down.'); return; }
+            download(new Blob([bytes], { type: 'audio/midi' }), fileName(minutes).replace(/\.wav$/, '.mid'));
+            setMidiMessage(`Saved ${bars} bars, ${notes} notes.`);
+        } catch (e) {
+            setMidiMessage(`Sorry, saving failed: ${e.message}`);
+        }
+    };
     useEffect(() => writePref(RECORD_KEY, minutes), [minutes]);
     useEffect(() => writePref(RECORD_ENDING_KEY, ending), [ending]);
     useEffect(() => onProgress(progress), [progress]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,6 +166,19 @@ export const Recorder = ({ generator, fileName, onProgress = () => {} }) => {
                     </>
                 )}
                 {message && <small role="status">{message}</small>}
+                <div className="gen-field">
+                    <span>The notes, as MIDI</span>
+                    <small>
+                        The same piece and length for a music program: a track for each voice you hear, with the tempo, the
+                        chords and the sections marked. Not the sounds or the ambience.
+                    </small>
+                </div>
+                <label className="gen-check">
+                    <input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} />
+                    Exactly on the beat (better for sheet music)
+                </label>
+                <button type="button" onClick={saveMidi}>Save MIDI</button>
+                {midiMessage && <small role="status">{midiMessage}</small>}
         </section>
     );
 };
