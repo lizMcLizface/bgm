@@ -19,7 +19,8 @@ offline audit's audio stubs. It writes `data/notes.jsonl.gz`, one JSON object
 per preset. `SURVEY_BARS` and `SURVEY_SEED` can override the default sample;
 use at least 250 bars for the published survey. The second command reads that
 database, not the generator, and writes `data/survey.json`. Both files are
-needed for the report. The compressed database is downloadable from the page.
+needed for the report. The compressed database is downloadable from the
+page on the dev server; builds leave it out (25 MB).
 
 The capture uses the scene's named sound and instrument-specific planning
 properties where they can be resolved. External voices are reported as

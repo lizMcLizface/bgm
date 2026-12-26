@@ -119,6 +119,8 @@ export default defineConfig(({ mode }) => {
         ...(process.env.DEV_HTTPS ? [basicSsl()] : [])],
     build: {
         outDir,
+        // the browsers Vite 5 built for; Vite 7's default leaves out Safari before 16.4 and others of its age
+        target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
         rollupOptions: { input: { main: 'index.html', ambient: 'ambient/index.html', generatorSurvey:'reports/survey_generator/index.html', percussion: 'tools/percussion-engine.html', audioOutput: 'tools/audio-output.html', labs:'labs/index.html', labAll:'labs/all/index.html', labStrings:'labs/strings/index.html', labKeys:'labs/keys/index.html', labChoir:'labs/choir/index.html', labOrgans:'labs/organs/index.html', labDrones:'labs/drones/index.html', labBass:'labs/bass/index.html', labPlucks:'labs/plucks/index.html', labWinds:'labs/winds/index.html', labLeads:'labs/leads/index.html', labPads:'labs/pads/index.html', labLevels:'labs/levels/index.html', ...SYNTH_PAGES, synthLab: 'tools/synth-lab.html', currentSynth: 'tools/current-synth.html', effectsLab:'tools/effects.html', fmLab:'tools/fm.html', ensembleSynth:'tools/ensemble-synth.html', spectrum:'tools/spectrum.html', quality:'tools/quality.html', tone:'tools/tone.html', modulation:'tools/modulation.html', instrumentEffects:'tools/instrument-effects.html', acoustic:'tools/acoustic.html', sources:'tools/sources.html', behavior:'tools/behavior.html', stress:'tools/stress.html', scenery:'tools/scenery.html',
             // the preset tool (src/presetter) is for this machine: it needs the dev server's page hook, and the public build leaves it out
             ...(isPublic ? {} : { presetter: 'tools/presetter/index.html', chordSurvey: 'reports/survey_chords/index.html' }),
@@ -137,6 +139,8 @@ export default defineConfig(({ mode }) => {
     test: {
         environment: 'jsdom',
         globals: true,
+        // some tests play whole sound libraries: up to 12 s of plain calculation, more on a busy machine
+        testTimeout: 60000,
         // .tmp/ holds local scratch experiments and reports/ local evidence
         // (both git-ignored), not the suite
         exclude: [...configDefaults.exclude, '.tmp/**', 'reports/**'],
