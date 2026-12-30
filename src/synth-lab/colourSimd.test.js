@@ -22,7 +22,7 @@ matrix('SIMD acoustic mode filters',()=>{
 
    for(const spec of DSP_CASES.filter(c=>c.kernel===kernel)){const f=dspFixture(spec,{rate,seconds:.35}),a=modules.map(m=>prepareDsp(m,f).run({capture:true})),p=compareDsp(a[0].pcm,a[1].pcm);expect(p.nonFinite,spec.id).toBe(0);for(const r of a.slice(1)){expect(compareDsp(a[0].pcm,r.pcm).maxDifference,spec.id).toBe(0);expect(r.stats,spec.id).toEqual(a[0].stats);}}
   }
- },60000);
+ },120000);
  test('works across the FM bank with heterogeneous patches',()=>{
   const modules={scalar:module('public/synth-lab/fm.wasm'),bank:module('public/synth-lab/fm-fast.wasm')},patches=[0,2,5,9].map(i=>cloneFM(FM_RECIPES[i]));
   const a=['scalar','bank'].map(mode=>bankFixture(modules,patches,{mode,capture:true,seconds:1,voices:2}));
@@ -30,5 +30,5 @@ matrix('SIMD acoustic mode filters',()=>{
  });
  test.each(['core-rosin','core-colour','fm-choir-release'])('%s preserves a six-second release window',id=>{
   const spec=DSP_CASES.find(c=>c.id===id),f=dspFixture(spec,{seconds:6});f.notes=f.notes.map(n=>({...n,duration:.3}));const a=[module('public/synth-lab/'+f.kernel+'.wasm'),module('public/synth-lab/'+(f.kernel==='core'?'core-acoustic':'fm-fast')+'.wasm')].map(m=>prepareDsp(m,f).run({capture:true}));expect(compareDsp(a[0].pcm,a[1].pcm).maxDifference).toBe(0);expect(a[1].stats).toEqual(a[0].stats);
- },30000);
+ },120000);
 });

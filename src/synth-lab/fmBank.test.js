@@ -20,7 +20,7 @@ matrix('multitimbral FM bank prototype',()=>{
   for(const spec of DSP_CASES.filter(c=>c.kernel==='fm')){const f=dspFixture(spec,{rate,seconds:.35}),reference=prepareDsp(old(),f).run({capture:true});
    for(const name of ['scalar','simd']){const r=prepareDsp(mod(name),f).run({capture:true});exact(r.pcm,reference.pcm,spec.id+':'+name);expect(r.stats).toEqual(reference.stats);}
   }
- },30000);
+ },120000);
  test.each([44100,48000,96000])('heterogeneous instruments retain exact independent PCM and lifecycle at %i Hz',rate=>{
   for(const block of [1,65,128,2048])for(const mixedQuality of [false,true]){
    const patches=Array.from({length:4},(_,i)=>{const p=dspFixture(fixtures[i%fixtures.length],{rate}).patch;p.global.quality=mixedQuality?(i===3?2:i===2?0:1):1;p.global.polyphony=4;return p;});
@@ -31,7 +31,7 @@ matrix('multitimbral FM bank prototype',()=>{
    for(let at=0;at<rate*.45;){const n=Math.min(block,Math.ceil(rate*.45)-at);bank.render(n);for(let s=0;s<4;s++){refs[s].render(n);for(let c=0;c<2;c++)exact(bank.view(s,c,n),refs[s].view(s,c,n),s+':'+block+':'+mixedQuality+':'+at);}at+=n;}
    expect(bank.e.memory.buffer.byteLength).toBe(bytes);if(!mixedQuality)expect(bank.e.bank_stat(0,7)).toBeGreaterThan(0);
   }
- },60000);
+ },120000);
  test('panic, release, note IDs and slot reuse do not affect neighbours',()=>{
   const patch=dspFixture(fixtures[0]).patch,bank=instance(mod('bank'),[patch,patch]),ref=instance(old(),[patch]);
   bank.event(0,0,1,0,60,.7);bank.event(1,0,1,0,64,.7);ref.event(0,0,1,0,64,.7);

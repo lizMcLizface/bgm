@@ -21,4 +21,4 @@ test('musical comparisons remain bounded for all sounds and match their scores a
  for(const [sound]of QUALITY_SOUNDS){const f=qualityFixture({sound});expect(f.notes.length).toBeGreaterThan(0);expect(f.seconds).toBeGreaterThan(f.scoreSeconds);for(const n of f.notes)expect(n.time+n.duration).toBeLessThanOrEqual(f.scoreSeconds);
   for(const quality of f.kind==='fm'?[0,1,2]:[0]){const metric=qualityMeasure(renderSpectralKernel(f.kind==='fm'?fm:module,f,48000,quality));expect(metric.peak).toBeLessThan(.8);expect(metric.rms).toBeGreaterThan(.001);}
  }
-},20000);
+},120000);

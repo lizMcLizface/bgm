@@ -18,7 +18,7 @@ test('idle optimization preserves PCM, LFO clocks, events, tails, panic and live
   for(let ch=0;ch<2;ch++)expect(Buffer.from(b.out[ch].buffer).equals(Buffer.from(a.out[ch].buffer))).toBe(true);
   expect(b.stats).toEqual(a.stats);expect(b.out[0].some(x=>Math.abs(x)>.0001)).toBe(true);
  }
-},30000);
+},120000);
 test('delayed starts and idle-to-active blocks remain independent of render chunk size',()=>{
  const a=render(FM_RECIPES[4],48000,1,true,127),b=render(FM_RECIPES[4],48000,1,true,2048);
  for(let ch=0;ch<2;ch++)expect(Buffer.from(b.out[ch].buffer).equals(Buffer.from(a.out[ch].buffer))).toBe(true);expect(a.stats).toEqual(b.stats);

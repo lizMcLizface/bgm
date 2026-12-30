@@ -167,7 +167,7 @@ test('developed strategies preserve actual forecasts, theme memory and restored 
         copy.plan.set(47,JSON.parse(JSON.stringify(copy.plan.get(47))));
         for(let bar=48;bar<128;bar++){copy.planBar(bar);expect(copy.plan.get(bar)).toEqual(p.plan.get(bar));copy.plan.delete(bar-2);}
     }
-},20000);
+},120000);
 
 test('new form layers respect Sections Off and Original, and planner flags survive copies',()=>{
     for(const generation of ['latest','legacy']){

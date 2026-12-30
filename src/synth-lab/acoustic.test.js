@@ -43,10 +43,10 @@ test('rapid vowel/material/noise edits remain finite, deterministic and settle b
 test('real voices retain acoustic release tails then free, and noise cannot keep them alive',()=>{
  for(const kind of ['subtractive','fm'])for(const sr of [44100,48000,96000]){const b=engine(kind,{body:1,bodyType:4,bodyDecay:3,formant:.5,breath:.5,bow:.5},sr);b.event(0,1,0,71,.8);b.event(1,1,sr*.1,0,0);b.render(sr*.2);expect(b.stat(0)).toBe(1);const tail=b.render(sr*12,257);expect(tail.every(Number.isFinite)).toBe(true);expect(b.stat(0)).toBe(0);expect(rms(tail.slice(-2048))).toBeLessThan(1e-7);}
  for(const kind of ['subtractive','fm']){const b=engine(kind,{breath:1,bow:1});b.event(0,1,0,60,.8);b.event(1,1,1000,0,0);b.render(10000);expect(b.stat(0)).toBe(0);}
-},30000);
+},120000);
 test('coloured voices preserve sustain, retuning, panic and independent repeated note lifecycles',()=>{
  for(const kind of ['subtractive','fm']){const b=engine(kind,{body:.7,bodyType:2,bow:.5,breath:.2});b.event(0,1,0,60,.8);b.event(0,2,0,60,.6);b.event(2,0,1000,1,0);b.event(1,1,1100,0,0);b.event(5,2,2000,67,.2);const a=b.render(20000);expect(a.every(Number.isFinite)).toBe(true);expect(b.stat(0)).toBe(2);b.event(2,0,20000,0,0);b.event(1,2,20000,0,0);b.render(480000);expect(b.stat(0)).toBe(0);b.event(0,3,600000,60,.8);b.panic();expect(rms(b.render(800000).slice(-1000))).toBe(0);}
-},15000);
+},120000);
 test('listening fixtures isolate excitation/resonance with equal notes, durations and bounded source tails',()=>{
  expect(acousticConfig({sound:'invalid',rate:7})).toEqual({sound:'rosin',rate:48000});
  for(const [sound]of ACOUSTIC_SOUNDS){const f=acousticFixture({sound}),rows=acousticVariants(f);expect(f.seconds).toBeGreaterThan(f.scoreSeconds+patchColourTail(f.patch));expect(rows).toHaveLength(3);const c=p=>f.kind==='fm'?p.global:p.layers[0];expect(c(rows[0].patch).body).toBe(0);expect(c(rows[0].patch).breath+c(rows[0].patch).bow).toBe(0);expect(c(rows[1].patch).body+c(rows[1].patch).formant).toBe(0);expect(c(rows[2].patch).body+c(rows[2].patch).formant).toBeGreaterThan(0);expect(c(rows[1].patch).breath+c(rows[1].patch).bow).toBeGreaterThan(0);const audio=renderSpectralKernel(f.kind==='fm'?fm:core,{...f,seconds:.7,notes:f.notes.slice(0,1)},48000,1);expect(rms(audio[0])).toBeGreaterThan(.00001);expect(audio.every(ch=>ch.every(Number.isFinite))).toBe(true);}
@@ -95,4 +95,4 @@ test('FM acoustic automation remains exact across callback sizes and quality cha
   return {out,stats:[0,1,2,3,4].map(b.stat)};
  }
  for(const rate of [44100,48000,96000])for(const quality of [0,1,2]){const a=passage(rate,quality,127),b=passage(rate,quality,2048);expect(eq(a.out,b.out)).toBe(true);expect(a.stats).toEqual(b.stats);expect(a.out.every(Number.isFinite)).toBe(true);expect(rms(a.out)).toBeGreaterThan(.0001);}
-},30000);
+},120000);

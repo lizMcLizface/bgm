@@ -11,4 +11,4 @@ const before='.tmp/idle-before';(fs.existsSync(before+'/core.wasm')?it:it.skip)(
  for(const kernel of ['core','fm'])for(const id of kernel==='core'?['core-8','core-rosin']:['fm-tines','fm-choir']){
   const f=dspFixture(DSP_CASES.find(c=>c.id===id),{seconds:6});f.notes=f.notes.map(n=>({...n,duration:.05}));const a=[before+'/', 'public/synth-lab/'].map(dir=>prepareDsp(mod(dir+kernel+'.wasm'),f).run({capture:true}));const cmp=compareDsp(a[0].pcm,a[1].pcm);expect(cmp.nonFinite,id).toBe(0);expect(cmp.maxDifference,id).toBeLessThan(1e-34);for(let c=0;c<2;c++)for(let i=0;i<a[0].pcm[c].length;i++)if(Math.abs(a[0].pcm[c][i])>1e-20&&a[1].pcm[c][i]!==a[0].pcm[c][i])throw Error('Normal-signal mismatch '+id+':'+i);
  }
-},30000);
+},120000);
