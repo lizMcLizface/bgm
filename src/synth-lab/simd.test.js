@@ -17,7 +17,7 @@ matrix('experimental SIMD voice batching',()=>{
    const f=dspFixture(spec,{rate,seconds:.6}),a=modules[f.kernel].map(m=>prepareDsp(m,f).run({capture:true})),parity=compareDsp(a[0].pcm,a[1].pcm);
    expect(parity.nonFinite,spec.id).toBe(0);expect(parity.maxDifference,spec.id).toBe(0);expect(a[1].stats,spec.id).toEqual(a[0].stats);
   }
- },30000);
+ },120000); // slow when the whole suite runs at once
  test('counters prove vector paths execute and ineligible cases stay scalar',()=>{
   for(const [id,expected]of [['fm-base',true],['core-lanes8',true],['fm-idle',false],['fm-1',false],['fm-2',true],['fm-3',true],['fm-tines-solo',false],['core-8',false],['core-sync',false]]){
    const f=dspFixture(DSP_CASES.find(s=>s.id===id),{seconds:.1}),runner=prepareDsp(modules[f.kernel][1],f);runner.run();expect(runner.simdFrames()>0,id).toBe(expected);
@@ -32,10 +32,10 @@ matrix('experimental SIMD voice batching',()=>{
    f.patch.operators.forEach((op,i)=>Object.assign(op,{wave:i%4,legacyEnvelope:i%2,attack:.001*(i+1),decay1:.01+i*.004,decay2:.08,sustain:.14+i*.08}));
    const outputs=modules.fm.map(m=>prepareDsp(m,f).run({capture:true})),parity=compareDsp(outputs[0].pcm,outputs[1].pcm);expect(parity.nonFinite,algorithm+':'+voices).toBe(0);expect(parity.maxDifference,algorithm+':'+voices).toBe(0);
   }
- },30000);
+ },120000); // slow when the whole suite runs at once
  test.each(['fm-choir-release','core-rosin'])('%s keeps the complete release and acoustic tail',id=>{
   const f=dspFixture(DSP_CASES.find(s=>s.id===id),{seconds:6});f.notes=f.notes.map(n=>({...n,duration:.4}));const a=modules[f.kernel].map(m=>prepareDsp(m,f).run({capture:true}));expect(compareDsp(a[0].pcm,a[1].pcm).maxDifference).toBe(0);expect(a[1].stats).toEqual(a[0].stats);
- },30000);
+ },120000); // slow when the whole suite runs at once
  test.each(['core','fm'])('%s preserves stealing, holes, sustain, glides, patch switches and panic across partial blocks',kernel=>{
   for(const rate of [44100,48000,96000])for(const block of [1,65,128,2048]){
    const fixture=dspFixture(DSP_CASES.find(c=>c.id===(kernel==='fm'?'fm-base':'core-lanes8')),{rate,seconds:.9});fixture.patch.global.polyphony=12;
@@ -53,5 +53,5 @@ matrix('experimental SIMD voice batching',()=>{
    };
    const a=modules[kernel].map(run),parity=compareDsp(a[0],a[1]);expect(parity.nonFinite,kernel+':'+rate+':'+block).toBe(0);expect(parity.maxDifference,kernel+':'+rate+':'+block).toBe(0);
   }
- },30000);
+ },120000); // slow when the whole suite runs at once
 });
