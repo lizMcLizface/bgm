@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { scaleItems, makeScalePrompt, scaleSteps, startScaleAttempt, scaleStep, scaleSong, cueAt, describePass, fingeringLine, DEFAULT_SC, PATTERNS, tiersFor } from './scales';
-import { DEFAULT_FRET, PATHS, pentatonicOf, positionCount, pathNotes, fretRun } from './frets';
+import { DEFAULT_FRET, NECK_PATTERNS, PATHS, pentatonicOf, positionCount, pathNotes, fretRun, placeNotes, intervalNeck } from './frets';
+import { withFingers } from './neckFingers';
+import { runLines } from './NeckRun.jsx';
+import { intervalItems, makeIntervalPrompt, planStart, keyPcs, NECK_WALKS, DEFAULT_IV } from './intervals';
+import { INTERVALS } from './lessons';
 import { rise, fall, inDirection, DIRECTIONS } from './motions';
 import { NECKS } from '../input/positions';
 import { createNoteStream } from '../app/session/noteStream';
@@ -51,7 +55,7 @@ describe('guitar and bass runs', () => {
         const tonics = [...Array(12).keys()];
         for (const instrument of ['guitar', 'bass']) for (const path of Object.keys(PATHS)) for (const notes of ['full', 'penta']) for (const octave of [0, 1]) {
             const neck = NECKS[instrument];
-            for (const item of items({ instrument, patterns: Object.keys(PATTERNS) }, { path, notes, octave, position: 'all', string: 'all' }, { tonics, scaleId: 'Major-1' })) {
+            for (const item of items({ instrument, patterns: Object.keys(NECK_PATTERNS) }, { path, notes, octave, position: 'all', string: 'all' }, { tonics, scaleId: 'Major-1' })) {
                 const run = fretRun(item);
                 const ok = run.length >= 3 && run.every((n, i) => n.fret >= 0 && n.fret <= neck.frets && neck.strings[n.string] + n.fret === n.midi && (!i || n !== run[i - 1]));
                 expect([item.id, ok]).toEqual([item.id, true]);
@@ -77,8 +81,63 @@ describe('guitar and bass runs', () => {
         const { song, tab } = scaleSong(p);
         expect(song.notes[0]).toMatchObject({ midi: 57, hand: 'right' });
         expect(tab).toMatchObject({ strings: 6 });
-        expect(tab.places.get(0.5)).toEqual({ string: 0, fret: 8 });
+        expect(tab.places.get(0.5)).toMatchObject({ string: 0, fret: 8 });
         expect(tiersFor(p.item)[0].label).toBe('Exact frets');
+    });
+    it('suggests a finger per fret, a reach where a string has three notes, and none for an open string', () => {
+        const fingers = (fret) => { const [p] = pathNotes(items({}, fret)[0]); return withFingers(p).map((n) => `${n.fret}:${n.finger}`).join(' '); };
+        expect(fingers({ notes: 'penta' })).toBe('5:1 8:4 5:1 7:3 5:1 7:3 5:1 7:3 5:1 8:4 5:1 8:4');
+        expect(fingers({}).startsWith('5:1 7:2 8:4') || fingers({}).startsWith('5:1 7:3 8:4')).toBe(true);
+        const one = { neck: NECKS.guitar }, at = (string, frets) => frets.map((fret) => ({ string, fret, midi: one.neck.strings[string] + fret }));
+        expect(withFingers(at(0, [5, 7, 9])).map((n) => n.finger)).toEqual([1, 2, 4]);
+        expect(withFingers(at(0, [0, 2, 3])).map((n) => n.finger)).toEqual([0, 2, 3]);
+        for (const path of Object.keys(PATHS)) for (const item of items({}, { path, position: 'all' }, { tonics: [...Array(12).keys()], scaleId: 'Major-1' })) {
+            for (const n of fretRun(item)) expect(n.fret === 0 ? n.finger === 0 : n.finger >= 1 && n.finger <= 4).toBe(true);
+        }
+    });
+    it('goes from root to root, and through a progression four notes a chord', () => {
+        const pcs = (item) => fretRun(item).map((n) => n.midi % 12);
+        const roots = pcs(items({ dir: 'up' }, { patterns: ['roots'], position: 3 })[0]);
+        expect([roots[0], roots.at(-1)]).toEqual([9, 9]);
+        const [item] = items({}, { patterns: ['changes'], progression: 'I-IV-V-I' }), p = makeScalePrompt(item, 0);
+        expect(p.groups.map((g) => g.label)).toEqual(['Am', 'Dm', 'Em', 'Am']);
+        expect(pcs(item).slice(0, 8)).toEqual([9, 0, 4, 9, 2, 5, 9, 2]);
+        expect(cueAt(p, 5).fret.marks.filter((m) => !m.done).map((m) => m.midi % 12).sort((a, b) => a - b)).toEqual([2, 2, 5, 9]);
+        expect(cueAt(p, 5).fret.trail).toHaveLength(3);
+    });
+    it('takes the chord changes across every string, four different notes a chord', () => {
+        for (const instrument of ['guitar', 'bass']) for (const path of ['position', 'diagonal']) for (const progression of ['I-V-vi-IV', 'canon', 'circle', 'blues']) for (const chord of [3, 4])
+            for (const item of items({ instrument, arp: { ...DEFAULT_SC.arp, chord } }, { patterns: ['changes'], path, progression, position: 'all' }, { tonics: [...Array(12).keys()], scaleId: 'Major-1' })) {
+                const p = makeScalePrompt(item, 0), midis = p.steps.flat();
+                for (const g of p.groups) expect([item.id, new Set(midis.slice(g.from, g.to + 1)).size]).toEqual([item.id, 4]);
+                midis.forEach((m, i) => { if (i) expect(m).not.toBe(midis[i - 1]); });
+                const strings = new Set(p.places.map((x) => x.string));
+                expect([item.id, strings.size >= p.neck.strings.length - 1]).toEqual([item.id, true]);
+            }
+    });
+    it('keeps a step pattern to an octave, in whole groups both ways', () => {
+        const p = makeScalePrompt(items({}, { patterns: ['groups3'] })[0], 0);
+        expect(p.steps).toHaveLength(35);
+        for (const g of p.groups) expect(Math.abs(p.steps[g.to][0] - p.steps[g.from][0])).toBeLessThanOrEqual(4);
+        expect(p.groups.at(-1).to).toBe(34);
+        const lines = runLines(p, 10);
+        expect([lines[0].from, lines.at(-1).to]).toEqual([0, 34]);
+        lines.forEach((l, i) => { expect(l.to - l.from).toBeLessThan(10); if (i) expect(l.from).toBe(lines[i - 1].to + 1); });
+        const scale = makeScalePrompt(items({})[0], 0);
+        expect(runLines(scale, 20)).toEqual([{ from: 0, to: 17 }, { from: 18, to: 34 }]);
+    });
+    it('keeps intervals on the neck and in reach', () => {
+        const names = Array(12).fill('C'), key = keyPcs(9, 'Major-6');
+        for (const instrument of ['guitar', 'bass']) for (const how of ['together', 'apart', 'run']) for (const range of ['home', 'wide']) for (const item of intervalItems({ ...DEFAULT_IV, instrument, how, dir: 'both', intervals: Object.keys(INTERVALS).map(Number) })) {
+            expect(item.how).not.toBe('together');
+            const place = planStart(item, { allowed: [...key], key, range: NECK_WALKS[instrument][range].range });
+            for (const tier of [0, 1, 2, 3]) {
+                const p = makeIntervalPrompt(item, tier, place.start % 12, names, place), neck = NECKS[instrument], notes = placeNotes(p.midis, neck);
+                expect([item.id, notes.map((n) => neck.strings[n.string] + n.fret)]).toEqual([item.id, p.midis]);
+                const cue = intervalNeck(p, instrument, names);
+                expect(cue.marks.length > 0).toBe(tier < 3);
+            }
+        }
     });
     it('names what is hard about a trouble spot', () => {
         const p = makeScalePrompt(items({}, { notes: 'penta' })[0], 0);

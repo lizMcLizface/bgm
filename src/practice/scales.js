@@ -12,7 +12,7 @@ import { keyName, keyboardNames, describeChord, INVERSIONS } from './chords';
 import { fingerSteps, crossings } from './fingering';
 import { fingerHandSteps } from './songs/songFingering';
 import { DIRECTIONS, rise, fall, inDirection } from './motions';
-import { DEFAULT_FRET, FRET_TIERS, INPUT_LAG, fretItems, makeFretPrompt, fretCue, fretMove, pathText } from './frets';
+import { DEFAULT_FRET, FRET_TIERS, INPUT_LAG, fretItems, neckPatterns, neckPatternLabel, makeFretPrompt, fretCue, fretMove, pathText } from './frets';
 
 // The scale reading of the ladder (section 2): lit keys, the scale in one octave, note names, the name only.
 export const SC_TIERS = [
@@ -128,7 +128,7 @@ export const inputLag = (x) => INPUT_LAG[x.instrument] ?? 0;
 /** The items a setting asks for: each picked pattern in each key (one key, or all twelve round the fifths); arpeggios once per chord asked for. */
 export function scaleItems(settings, { tonics, scaleId }) {
     const octaves = octavesFor(settings), a = { ...DEFAULT_ARP, ...settings.arp };
-    if (isFret(settings)) return fretItems({ ...settings, arp: a }, { tonics, scaleId, patterns: Object.keys(PATTERNS).filter((p) => settings.patterns.includes(p)), degrees: ARP_DEGREES[a.degrees].list });
+    if (isFret(settings)) return fretItems({ ...settings, arp: a }, { tonics, scaleId, patterns: neckPatterns(settings), degrees: ARP_DEGREES[a.degrees].list });
     const dir = settings.dir && settings.dir !== 'updown' ? { dir: settings.dir } : {};
     return tonics.flatMap((tonic) => Object.keys(PATTERNS).filter((p) => settings.patterns.includes(p)).flatMap((pattern) => {
         const arps = pattern === 'arpeggio' ? ARP_DEGREES[a.degrees].list.map((degree) => ({ degree, chord: a.chord, inv: Math.min(a.inv, a.chord - 1), shape: a.shape })) : [null];
@@ -144,7 +144,7 @@ export const arpChord = (item) => describeChord({ tonic: item.tonic, scaleId: it
 
 /** The pattern's short name for this item: "Groups of 3", "ii⁷ broken" */
 export function patternLabel(item) {
-    if (isFret(item)) return `${item.pattern === 'arpeggio' ? `${arpChord(item).numeral} arpeggio` : PATTERNS[item.pattern].label}, ${pathText(item)}`;
+    if (isFret(item)) return `${neckPatternLabel(item)}, ${pathText(item)}`;
     const way = item.dir ? `, ${DIRECTIONS[item.dir].label.toLowerCase()}` : '';
     if (item.pattern !== 'arpeggio') return `${PATTERNS[item.pattern].label}${way}`;
     const a = item.arp ?? DEFAULT_ARP, c = arpChord(item);
@@ -166,7 +166,6 @@ export function scaleTitle(item) {
 /** What to play, in words, for the card. */
 function howText(item) {
     if (item.pattern !== 'arpeggio') return PATTERNS[item.pattern];
-    if (isFret(item)) { const c = arpChord(item); return { label: 'Arpeggio', text: `The notes of the ${c.numeral} chord (${c.symbol}: ${c.names.join(' ')}) one at a time, wherever they fall in the shape.` }; }
     const a = item.arp ?? DEFAULT_ARP, c = arpChord(item), names = [...c.names.slice(a.inv), ...c.names.slice(0, a.inv)];
     return { label: 'Arpeggio', text: `The ${c.numeral} chord (${c.symbol}: ${c.names.join(' ')}) one note at a time${a.inv ? `, starting from its ${['', '3rd', '5th', '7th'][a.inv]} (${names[0]})` : ''}, ${ARP_SHAPES[a.shape].text}.` };
 }
@@ -175,8 +174,8 @@ function howText(item) {
  * One item at one tier.
  * @returns {{ item, tier, steps: number[][], names: string[], scaleNotes: string[], cue: object, target: object }}
  */
-export function makeScalePrompt(item, tier, { fingers: showFingers = true } = {}) {
-    if (isFret(item)) return makeFretPrompt(item, tier, { label: item.pattern === 'arpeggio' ? `${arpChord(item).symbol} arpeggio` : PATTERNS[item.pattern].label.toLowerCase(), how: howText(item) });
+export function makeScalePrompt(item, tier, { fingers: showFingers = true, dots, carry } = {}) {
+    if (isFret(item)) return makeFretPrompt(item, tier, { fingers: showFingers, dots, carry });
     const t = SC_TIERS[Math.max(0, Math.min(SC_MAX, tier))], dir = item.dir ?? 'updown';
     const steps = scaleSteps(item), names = keyboardNames(item.tonic, item.scaleId);
     // worked out for this key, mode, pattern and hand (fingering.js); patterns keep to the plain scale's fingers

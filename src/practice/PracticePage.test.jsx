@@ -7,6 +7,13 @@ import { DEFAULT_IV } from './intervals';
 import { newRecord } from './mastery';
 import { INTERVALS } from './lessons';
 
+/** The guitar's detector, played by hand. */
+const detector = vi.hoisted(() => ({ subs: new Set(), say(e) { this.subs.forEach((f) => f(e)); } }));
+vi.mock('../input/engine', () => ({
+    listInputs: async () => [],
+    InputEngine: class { clock = { toPerf: (t) => t * 1000 }; state = { meters: { left: { hold: 0 }, right: { hold: 0 } } }; setInstrument() {} setChannel() {} setNoteOptions() {} setExpectedChord() {} resume() {} on(f) { detector.subs.add(f); return () => detector.subs.delete(f); } async start() {} async stop() {} },
+}));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 let root = null, box = null;
@@ -92,6 +99,49 @@ describe('the scale drill', () => {
     });
 });
 
+describe('the instrument', () => {
+    it('is one choice for every drill, and leaves out what it cannot play', async () => {
+        open({ kind: 'scales', sc: { ...DEFAULT_SC, sheet: false }, iv: { ...DEFAULT_IV, sheet: false } });
+        expect(box.querySelector('.pr-neck')).toBeNull();
+        await click('Bass');
+        expect(button('Songs')).toBeUndefined();
+        expect(box.querySelector('.pr-neckrun')).toBeTruthy();
+        expect(box.querySelector('.pr-score')).toBeNull();
+        await click('Intervals');
+        expect(box.querySelectorAll('.pr-neck .fb-mark')).toHaveLength(2);
+        expect(button('Together')).toBeUndefined();
+        await click('Guitar');
+        expect(button('Guitar').className).toBe('on');
+        await click('Chords');
+        expect(box.querySelector('.pr-frets')).toBeTruthy();
+        await click('Explore the scale');
+        expect(box.querySelectorAll('.pr-neck .fb-mark').length).toBeGreaterThan(30);
+        await click('Piano');
+        await click('Songs').catch(() => {});
+        expect(box.querySelector('.pr-neck')).toBeNull();
+    });
+    it('shows each note of an interval run as it is heard', async () => {
+        open({ instrument: 'guitar', kind: 'intervals', iv: { ...DEFAULT_IV, how: 'run', intervals: [3] } });
+        expect(button('Connect MIDI')).toBeUndefined(); // MIDI is the piano's
+        await click('Connect guitar');
+        await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+        const play = (midi) => act(() => { for (const type of ['noteOn', 'noteOff']) detector.say({ type, midi, t: performance.now() / 1000 + (type === 'noteOff' ? 0.4 : 0) }); });
+        const ring = () => { const g = box.querySelector('.pr-neck .fb-mark.target'); const [x, y] = g.getAttribute('transform').match(/[\d.]+/g).map(Number); return [40, 45, 50, 55, 59, 64][5 - Math.round((y - 18) / 26)] + (x === 20 ? 0 : Math.round((x - 34) / 36 + 0.5)); };
+        const first = ring();
+        play(first);
+        expect(ring()).not.toBe(first);
+        expect(box.querySelector('.pr-slot').textContent).toMatch(/✓.*1 of 5/);
+        play(first + 1);
+        expect(box.querySelector('.pr-slot').textContent).toMatch(/That was .* Carry on from here/);
+        for (let i = 1; i < 5; i++) play(ring());
+        expect(box.querySelector('.pr-slot').textContent).toMatch(/Right, after a correction/);
+    });
+    it('is taken from the drill last open in older settings', () => {
+        open({ kind: 'scales', sc: { ...DEFAULT_SC, instrument: 'bass' }, gt: { on: true } });
+        expect(button('Bass').className).toBe('on');
+    });
+});
+
 describe('play along', () => {
     it('shows the first chord and the next, and the neck for the guitar', async () => {
         open({ kind: 'scales', sc: { ...DEFAULT_SC, instrument: 'guitar', sheet: false } });
@@ -111,9 +161,9 @@ describe('strummed chords', () => {
         await click('Guitar');
         expect(title()).toBe('C');
         expect(box.querySelector('.pr-frets').textContent).toBe('x 3 2 0 1 0');
-        expect(box.querySelectorAll('.pr-neck .fb-mark')).toHaveLength(5);
+        expect(box.querySelectorAll('.pr-neck .fb-mark:not(.upcoming)')).toHaveLength(5);
         await click('Chord symbol');
-        expect(box.querySelectorAll('.pr-neck .fb-mark')).toHaveLength(0);
+        expect(box.querySelectorAll('.pr-neck .fb-mark:not(.upcoming)')).toHaveLength(0);
         await click('Skip');
         expect(title()).toBe('Dm');
         await click('Piano');

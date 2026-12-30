@@ -4,6 +4,24 @@ import { intervalPages } from './lessons';
 import { keyboardNames } from './chords';
 
 const names = keyboardNames(0, 'Major-1');
+describe('on a string', () => {
+    const [item] = intervalItems({ intervals: [3], dir: 'up', how: 'run', instrument: 'guitar' });
+    const target = makeIntervalPrompt(item, 0, 9, ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'], { start: 45, count: 4 }).target;
+    const go = (events) => events.reduce(intervalStep, startIntervalAttempt(target, { forgiving: true }));
+    const on = (midi) => ({ type: 'on', midi });
+    it('takes a misread note back and leaves the run clean', () => {
+        const a = go([on(46), { type: 'cancel', midi: 46 }, on(45), { type: 'off', midi: 45 }, on(48), on(51), on(54)]);
+        expect(a.result).toMatchObject({ ok: true, clean: true, played: [45, 48, 51, 54] });
+    });
+    it('waits at the same note after a wrong one, and ignores the last string sounding again', () => {
+        const a = go([on(45), on(45), on(46)]);
+        expect([a.pressed, a.slips.length, a.result]).toEqual([[45], 1, null]);
+        expect(a.slips[0]).toMatchObject({ at: 1, want: 48 });
+        expect([on(48), on(51), on(45)].reduce(intervalStep, a).pressed).toEqual([45]); // from the top
+        expect([on(48), on(51), on(54)].reduce(intervalStep, a).result).toMatchObject({ ok: true, clean: false, slips: 1 });
+    });
+});
+
 const run = (target, events) => events.reduce(intervalStep, startIntervalAttempt(target));
 const on = (midi) => ({ type: 'on', midi }), off = (midi) => ({ type: 'off', midi });
 const press = (...ms) => [...ms.map(on), ...ms.map(off)];

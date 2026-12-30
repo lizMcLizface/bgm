@@ -5,6 +5,9 @@
 // ('yes' or 'no', from the last strum's check) puts a tick or a cross on it. A mark may carry its own `label`
 // (the navigation's arrows) and `current` (where the player is); `upcoming` marks (the next chord) are faint.
 // `wrong` draws the detected note red.
+// `compact` draws the frets narrower, so that the whole neck comes out larger: it is always drawn from the nut to the last
+// fret (user, 2026-12-30: zooming in on a position moved fret 0 about). `trail` is a line through the next places to play, a mark's `finger`
+// a small number beside it.
 // `scale` (pitch classes) puts a small faint dot on every place of the neck in the scale, the root's a little stronger.
 
 import React from 'react';
@@ -13,10 +16,10 @@ import { placesOf } from './positions';
 import './fretboard.css';
 
 const INLAYS = [3, 5, 7, 9, 15, 17, 19, 21];
-const FRET_W = 46, STRING_H = 26, PAD_X = 34, PAD_Y = 18;
+const FRET_WIDE = 46, FRET_COMPACT = 36, STRING_H = 26, PAD_X = 34, PAD_Y = 18;
 
-export default function Fretboard({ neck, marks = [], target = null, detected = null, root = 0, window: fretWindow = null, heard = null, upcoming = [], scale = null, wrong = false }) {
-    const strings = neck.strings.length, width = PAD_X * 2 + FRET_W * (neck.frets + 0.5), height = PAD_Y * 2 + STRING_H * (strings - 1);
+export default function Fretboard({ neck, marks = [], target = null, detected = null, root = 0, window: fretWindow = null, heard = null, upcoming = [], scale = null, wrong = false, compact = false, trail = [] }) {
+    const FRET_W = compact ? FRET_COMPACT : FRET_WIDE, strings = neck.strings.length, width = PAD_X * 2 + FRET_W * (neck.frets + 0.5), height = PAD_Y * 2 + STRING_H * (strings - 1);
     const x = (fret) => (fret === 0 ? PAD_X - 14 : PAD_X + FRET_W * (fret - 0.5));
     const y = (string) => PAD_Y + STRING_H * (strings - 1 - string);
     const lineX = (fret) => PAD_X + FRET_W * fret;
@@ -37,21 +40,24 @@ export default function Fretboard({ neck, marks = [], target = null, detected = 
                 const interval = ((pc - root) % 12 + 12) % 12;
                 return <circle key={`s${s}:${f}`} className={`fb-scale${interval === 0 ? ' root' : ''}`} cx={x(f)} cy={y(s)} r={interval === 0 ? 6 : 4.5} fill={getIntervalColor(interval)} />;
             }))}
-            {upcoming.map((m, i) => (
+            {upcoming.filter((m) => !marks.some((o) => o.string === m.string && o.fret === m.fret)).map((m, i) => (
                 <g key={`u${m.string}:${m.fret}:${i}`} className="fb-mark upcoming" transform={`translate(${x(m.fret)} ${y(m.string)})`}>
-                    <circle r="9" fill={getIntervalColor(((m.midi - (m.root ?? root)) % 12 + 12) % 12)} />
+                    <circle r="9" stroke={getIntervalColor(((m.midi - (m.root ?? root)) % 12 + 12) % 12)} />
+                    {m.finger ? <text dy="3.6">{m.finger}</text> : null}
                 </g>
             ))}
+            {trail.length > 1 && <polyline className="fb-trail" points={trail.map((p) => `${x(p.fret)},${y(p.string)}`).join(' ')} />}
             {marks.map((m, i) => {
                 const isTarget = target && m.string === target.string && m.fret === target.fret, interval = ((m.midi - root) % 12 + 12) % 12;
                 const h = heard?.[i];
                 return (
-                    <g key={`${m.string}:${m.fret}:${i}`} className={`fb-mark${isTarget ? ' target' : ''}${m.done ? ' done' : ''}${h ? ' listened' : ''}${m.current ? ' current' : ''}${m.kind ? ` ${m.kind}` : ''}`} transform={`translate(${x(m.fret)} ${y(m.string)})`}>
+                    <g key={`${m.string}:${m.fret}:${i}`} className={`fb-mark${isTarget ? ' target' : ''}${m.done ? ' done' : ''}${m.current ? ' current' : ''}${m.kind ? ` ${m.kind}` : ''}`} transform={`translate(${x(m.fret)} ${y(m.string)})`}>
                         {isTarget && <circle className="fb-ring" r="15" />}
                         {h && <circle className="fb-heard" r="15" style={{ opacity: h.live }} />}
-                        <circle r="10.5" fill={getIntervalColor(interval)} style={h ? { opacity: 0.45 + 0.55 * h.live } : undefined} />
+                        <circle r="10.5" fill={getIntervalColor(interval)} />
                         {m.current && <circle className="fb-here" r="14" />}
                         <text dy="3.6">{m.label ?? getIntervalLabel(interval)}</text>
+                        {m.finger != null && !h?.verdict && <g className="fb-finger" transform="translate(10 -9)"><circle r="6" /><text dy="3">{m.finger || '○'}</text></g>}
                         {h?.verdict && <g className={`fb-verdict ${h.verdict}`} transform="translate(10 -10)"><circle r="6.5" /><text dy="3">{h.verdict === 'yes' ? '✓' : '✗'}</text></g>}
                     </g>
                 );

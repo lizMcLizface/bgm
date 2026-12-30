@@ -149,7 +149,7 @@ export default function TimedRun({ top = null, settings, onSettings, ensureAudio
                     : <div className="pr-prompt long">Get ready</div>}
                 {view.next && <div className="pr-next">next {!strum && view.next.prompt.tier <= 2
                     ? <>marked with <span className="pr-nextdot" /> on the keys</>
-                    : <><b>{view.next.prompt.cue.title}</b>{view.next.prompt.cue.text ? ` ${view.next.prompt.cue.text}` : ''}</>}</div>}
+                    : <><b>{view.next.prompt.cue.title}</b>{view.next.prompt.cue.text ? ` ${view.next.prompt.cue.text}` : ''}{view.next.prompt.cue.frets ? ` · ${view.next.prompt.cue.frets}` : ''}</>}</div>}
                 <div className="pr-how"><b>On the beat</b><span>{strum ? 'Strum the grip on the beat it is due, once, and let it ring.' : "Strike all the chord's notes together on the beat it is due. A note held over from the last chord counts."}</span></div>
             </>}
 

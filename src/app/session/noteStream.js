@@ -4,7 +4,7 @@
 // `time` is performance.now() milliseconds: the source's own time when it has one (a MIDI message's timeStamp,
 // taken when the message arrived, before the page got round to it), else now. Timed mode maps it to the
 // AudioContext clock (metronome.js heardContextTime). An audio source may take a note back (input/notes.js: a ghost
-// touch, a misread attack): `cancel` emits { type: 'cancel' } with the time the note was reported at.
+// touch, a misread attack; an 'off' says how long the note was `held`, ms): `cancel` emits { type: 'cancel' } with the time the note was reported at.
 
 export function createNoteStream({ now = () => performance.now() } = {}) {
     const listeners = new Set();
@@ -26,7 +26,7 @@ export function createNoteStream({ now = () => performance.now() } = {}) {
             if (!by || !by.delete(source)) return;
             if (by.size) return;
             holders.delete(midi);
-            emit({ type: 'off', midi, velocity: 0, time, source });
+            emit({ type: 'off', midi, velocity: 0, time, source, held: time - since.get(midi) });
         },
         /** The note this source holds never was one: as if it had not been played. */
         cancel(midi, source = 'unknown') {

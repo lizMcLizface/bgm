@@ -3,6 +3,7 @@
 // for another instrument brings its own steps, stream and picture. Presses and clicks share the clock of what is
 // heard (metronome.js), less the measured key delay of the press's source.
 
+import { isBlip } from './useInstrumentInput';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMetronome, heardContextTime } from '../app/session/metronome';
 import { createBand } from './backing';
@@ -68,7 +69,7 @@ export function useTimedLine(args) {
         const judge = createLineJudge(line, { timeOf, spacing, anyOctave });
         const r = { metronome, band, raf: 0, last: null, wrong: null, times: new Map(), shown: '' };
         r.unsubscribe = stream.subscribe((e) => {
-            if (e.type === 'cancel') { // taken back: under the time it was judged at, as the clocks' mapping moves a little
+            if (e.type === 'cancel' || (isBlip(e) && r.wrong === e.midi)) { // taken back: under the time it was judged at, as the clocks' mapping moves a little
                 if (!r.times.has(e.midi)) return;
                 judge.withdraw(e.midi, r.times.get(e.midi));
                 if (r.wrong === e.midi) r.wrong = null;

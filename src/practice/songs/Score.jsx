@@ -17,7 +17,7 @@ async function loadVexFlow() {
     return vexflow;
 }
 
-const STAFF_GAP = 80, SYSTEM = 200, MIN_BAR = 170, LEAD = 90;
+const STAFF_GAP = 80, SYSTEM = 200, MIN_BAR = 170, NOTE_W = 29, LEAD = 90;
 
 /**
  * Draws the song; returns a map from a chord's start (quarter notes) to its SVG elements.
@@ -28,8 +28,12 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
     const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, StaveTie, StaveConnector, Dot, Accidental, Tuplet, FretHandFinger, Modifier, TabStave, TabNote, GhostNote } = VF;
     box.innerHTML = '';
     const bars = layoutSong(song), spec = keySpec(song.keyFifths ?? 0);
-    const perLine = Math.max(1, Math.floor((width - 20 - LEAD) / MIN_BAR));
+    // a bar is as wide as its busiest one needs, so eighths and their tab numbers do not run over the bar line
+    const room = width - 20 - LEAD, minBar = Math.max(MIN_BAR, ...bars.map((b) => Math.max(...shown.map((h) => b.staves[h].length)) * NOTE_W));
+    const perLine = Math.max(1, Math.floor(room / minBar));
     const lines = Math.ceil(bars.length / perLine);
+    // a run that fits on one line spreads out over it, up to half as wide again
+    const unit = lines === 1 ? Math.min(room / bars.length, minBar * 1.5) : room / perLine;
     const renderer = new Renderer(box, Renderer.Backends.SVG);
     // one staff (a scale for one hand) or the grand staff
     const staffRoom = shown.length === 2 ? SYSTEM : tab?.alone ? 0 : 120, system = staffRoom + (tab ? 26 + tab.strings * 13 + 30 : 0);
@@ -40,7 +44,6 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
     for (let line = 0; line < lines; line++) {
         const y = 10 + line * system;
         const row = bars.slice(line * perLine, (line + 1) * perLine);
-        const unit = (width - 20 - LEAD) / perLine;
         let x = 10;
         row.forEach((bar, k) => {
             const w = unit + (k === 0 ? LEAD : 0);
@@ -117,6 +120,7 @@ export async function drawScore(box, song, width, { hands = 'both', muted = true
                 const el = note.getSVGElement();
                 if (!el) return;
                 el.setAttribute('data-start', String(it.source));
+                el.setAttribute('data-line', `${line * system} ${(line + 1) * system}`); // its line of music, for scrolling it into view
                 el.classList.add(`sc-${hand}`);
                 if (muted && hands !== 'both' && hands !== hand) el.classList.add('sc-other');
                 const list = marks.get(it.source) ?? [];
@@ -192,8 +196,9 @@ export default function Score({ song, at, missed, hands, fingers = null, staves 
         }
         const now = marks.current.get(at)?.[0];
         if (now && box.current) {
-            const top = now.getBoundingClientRect().top - box.current.getBoundingClientRect().top + box.current.scrollTop;
-            if (top < box.current.scrollTop + 20 || top > box.current.scrollTop + box.current.clientHeight - 120) box.current.scrollTo({ top: Math.max(0, top - 60), behavior: 'smooth' });
+            // the whole line of music, staff and tab together, and only when part of it is out of sight
+            const [top, bottom] = now.getAttribute('data-line').split(' ').map(Number), { scrollTop, clientHeight } = box.current;
+            if (top < scrollTop - 1 || bottom > scrollTop + clientHeight + 20) box.current.scrollTo({ top, behavior: 'smooth' });
         }
     }, [at, missed, other, ready]);
     return <div className="pr-score" ref={box} />;

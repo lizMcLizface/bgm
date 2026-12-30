@@ -28,7 +28,7 @@ export function SessionPanel({ session, log, records, onStart, onNext, onEnd, st
             <div className="pr-lengths">
                 {SESSION_LENGTHS.map((m) => <button key={m} disabled={!onStart} onClick={() => onStart(m)}>{m} min</button>)}
             </div>
-            <p className="pr-small">{onStart ? 'Recall, learn, tempo, then a short close, on the drill set above. The clock runs only while you play.' : 'Songs have their own next steps: switch Practise to Chords, Intervals or Scales for a session.'}</p>
+            <p className="pr-small">{onStart ? 'Recall, learn, tempo, then a short close, on the drill picked here. The clock runs only while you play.' : 'Songs have their own next steps: switch to Chords, Intervals or Scales for a session.'}</p>
             {last && <p className="pr-last">Last time, {ago(last.at)}: {last.drill}, {last.clean} of {last.asked} clean{last.fresh ? `, ${last.fresh} new` : ''}.
                 {last.note && <span className="pr-note">Your note: “{last.note}”</span>}</p>}
             <Progress log={log} progress={p} state={state} onRestore={onRestore} />

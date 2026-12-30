@@ -17,6 +17,17 @@ export const IV_TIERS = [
     { id: 'names', label: 'Names only', help: 'Nothing lit and no staff: find the start note in any octave, then the interval from it.' },
 ];
 export const IV_MAX = IV_TIERS.length - 1;
+/** The same levels on a guitar or bass. */
+export const IV_NECK_TIERS = [
+    { ...IV_TIERS[0], label: 'Exact frets', help: 'These notes, one after the other. Anywhere else they sound the same counts too.' },
+    { ...IV_TIERS[1], label: 'Count the frets', help: 'The start is ringed and the frets from it are numbered along the string: a fret is a half step.' },
+    { ...IV_TIERS[2], label: 'From the first note', help: 'Only the start is on the neck. Any octave of it counts. Find the interval from it.' },
+    { ...IV_TIERS[3], help: 'Nothing on the neck: find the start note anywhere, then the interval from it.' },
+];
+export const onNeck = (x) => x.instrument === 'guitar' || x.instrument === 'bass';
+export const ivTiers = (x) => (onNeck(x) ? IV_NECK_TIERS : IV_TIERS);
+/** How the notes are played: single strings are what the input hears, so on the neck never both at once. */
+export const howOf = (x) => (onNeck(x) && x.how === 'together' ? 'apart' : x.how);
 
 export const HOWS = {
     together: { label: 'Together', text: 'Both notes at once, the start note and the one the interval away.' },
@@ -26,9 +37,10 @@ export const HOWS = {
 export const DEFAULT_IV = { intervals: [3, 4, 7], dir: 'up', how: 'together', from: 'key', inKey: true, walk: true, range: 'home' };
 
 /** The skills a setting asks for, smallest interval first; with 'both', up and down. */
-export function intervalItems({ intervals, dir, how }) {
+export function intervalItems(settings) {
+    const { intervals, dir } = settings, how = howOf(settings), neck = onNeck(settings) ? settings.instrument : null;
     const dirs = dir === 'both' ? ['up', 'down'] : [dir];
-    return dirs.flatMap((d) => [...intervals].sort((a, b) => a - b).map((n) => ({ kind: 'interval', n, dir: d, how, id: `iv|${how}|${d}|${n}` })));
+    return dirs.flatMap((d) => [...intervals].sort((a, b) => a - b).map((n) => ({ kind: 'interval', n, dir: d, how, ...(neck ? { instrument: neck } : {}), id: `iv|${neck ? `${neck}|` : ''}${how}|${d}|${n}` })));
 }
 
 /** The pitch classes a prompt may start from: the key's notes, or all twelve. */
@@ -52,7 +64,7 @@ export const aName = (n) => `${/^[aeiou]/.test(INTERVALS[n].name) ? 'an' : 'a'} 
  * @returns {{ item, tier, from, midis: number[], cue, target }} midis: the keys the lit-keys tier asks for
  */
 export function makeIntervalPrompt(item, tier, from, names, place = {}) {
-    const t = IV_TIERS[Math.max(0, Math.min(IV_MAX, tier))], iv = INTERVALS[item.n], up = item.dir === 'up', sign = up ? 1 : -1;
+    const tiers = ivTiers(item), neck = onNeck(item), t = tiers[Math.max(0, Math.min(IV_MAX, tier))], iv = INTERVALS[item.n], up = item.dir === 'up', sign = up ? 1 : -1;
     const count = item.how === 'run' ? place.count ?? runLength(item.n) : 2;
     const start = place.start ?? (up ? 60 : 72) + from;
     from = pc(start);
@@ -80,7 +92,7 @@ export function makeIntervalPrompt(item, tier, from, names, place = {}) {
             cue.exact = [start];
             // the half steps of the first leg, numbered on the keys
             for (let k = 1; k <= first; k++) cue.counts[start + sign * k] = `${up ? '+' : '−'}${k}`;
-            cue.text = `${words}: count ${first} half step${first > 1 ? 's' : ''} ${dir} from the lit key`;
+            cue.text = neck ? `${words}: count ${first} fret${first > 1 ? 's' : ''} ${dir} the string` : `${words}: count ${first} half step${first > 1 ? 's' : ''} ${dir} from the lit key`;
             break;
         case 'start':
             cue.exact = [start];
@@ -98,7 +110,7 @@ export function makeIntervalPrompt(item, tier, from, names, place = {}) {
     }
     // offsets: a run in the key is judged note by note against its own steps, not one fixed size
     const target = { how: item.how === 'together' ? 'together' : 'apart', n: item.n, dir: item.dir, count: midis.length, from, exact: t.id === 'keys' ? midis : null, offsets: inKeyRun ? midis.map((m) => m - midis[0]) : null };
-    return { item, tier: IV_TIERS.indexOf(t), tierId: t.id, from, midis, notes, cue, target };
+    return { item, tier: tiers.indexOf(t), tierId: t.id, from, midis, notes, cue, target };
 }
 
 const pc = (m) => ((m % 12) + 12) % 12;
@@ -135,7 +147,9 @@ function judgeTogether(t, notes) {
 }
 
 /** A fresh attempt. */
-export const startIntervalAttempt = (target) => ({ target, held: [], pressed: [], peak: [], result: null });
+// `forgiving` (guitar and bass): a wrong note is a slip and the run waits where it was, since a string can sound by
+// accident; the detector may also take a note back ('cancel'). result.slips says how many there were.
+export const startIntervalAttempt = (target, { forgiving = false } = {}) => ({ target, forgiving, slips: [], held: [], pressed: [], peak: [], result: null });
 
 /**
  * Feeds one note event; returns the new attempt. result: { ok, clean, played, size?, wrongStart?, count?, at?, want? }
@@ -144,6 +158,8 @@ export const startIntervalAttempt = (target) => ({ target, held: [], pressed: []
  */
 export function intervalStep(attempt, event) {
     if (attempt.result) return attempt;
+    if (event.type === 'cancel') return attempt.before && attempt.lastOn === event.midi ? attempt.before : { ...attempt, held: attempt.held.filter((m) => m !== event.midi) };
+    if (attempt.forgiving && event.type === 'on') return { ...forgivingOn(attempt, event.midi), before: { ...attempt, before: null }, lastOn: event.midi };
     const t = attempt.target;
     let { held, pressed } = attempt;
     if (event.type === 'on') { if (!held.includes(event.midi)) held = [...held, event.midi]; pressed = [...pressed, event.midi]; }
@@ -163,12 +179,25 @@ export function intervalStep(attempt, event) {
         return next;
     }
     if (event.type !== 'on') return next;
-    const i = pressed.length - 1, m = event.midi, sign = t.dir === 'up' ? 1 : -1;
-    const want = t.exact ? t.exact[i] : i === 0 ? null : t.offsets ? pressed[0] + t.offsets[i] : pressed[i - 1] + sign * t.n;
-    const ok = i === 0 ? (t.exact ? m === want : pc(m) === pc(t.from)) : m === want;
+    const i = pressed.length - 1, m = event.midi, { want, ok } = checkNote(t, pressed);
     if (!ok) next.result = { ok: false, clean: false, played: pressed, at: i, want, wrongStart: i === 0 ? pc(m) : null, size: i ? m - pressed[i - 1] : null };
     else if (i === t.count - 1) next.result = { ok: true, clean: true, played: pressed };
     return next;
+}
+
+/** Whether the last of `pressed` is the note due there, and which one is (null: any octave of the start). */
+function checkNote(t, pressed) {
+    const i = pressed.length - 1, m = pressed[i], sign = t.dir === 'up' ? 1 : -1;
+    const want = t.exact ? t.exact[i] : i === 0 ? null : t.offsets ? pressed[0] + t.offsets[i] : pressed[i - 1] + sign * t.n;
+    return { want, ok: i === 0 ? (t.exact ? m === want : pc(m) === pc(t.from)) : m === want };
+}
+
+function forgivingOn(attempt, m) {
+    const { target: t, pressed: had, slips } = attempt, pressed = [...had, m], i = had.length, { want, ok } = checkNote(t, pressed);
+    if (ok) return { ...attempt, pressed, result: i === t.count - 1 ? { ok: true, clean: !slips.length, slips: slips.length, played: pressed } : null };
+    if (i && m === had[i - 1]) return attempt; // the same string again: neither on nor back
+    if (i > 1 && m === had[0]) return { ...attempt, pressed: [m] }; // from the top
+    return { ...attempt, slips: [...slips, { ok: false, played: pressed, at: i, want, wrongStart: i === 0 ? pc(m) : null, size: i ? m - had[i - 1] : null }] };
 }
 
 /** Words for a miss: what was played against what was asked. */
@@ -220,6 +249,12 @@ export const WINDOW = [60, 77];
  * things close to home"): near middle C, C4 to D5, or wider, G3 to A5. */
 export const WALKS = { home: { label: 'Close to home', range: [60, 74], text: 'C4 to D5, around middle C' }, wide: { label: 'Wider', range: [55, 81], text: 'G3 to A5' } };
 export const WALK = WALKS.wide.range;
+/** The same on the neck: low down, or the first twelve frets; `all` is as far as an interval may reach. */
+export const NECK_WALKS = {
+    guitar: { home: { label: 'Close to home', range: [45, 64], text: 'The open A string up to the open high E' }, wide: { label: 'Wider', range: [40, 76], text: 'The first twelve frets' }, all: [40, 76] },
+    bass: { home: { label: 'Close to home', range: [28, 45], text: 'The low strings' }, wide: { label: 'Wider', range: [28, 55], text: 'The first twelve frets' }, all: [28, 55] },
+};
+export const walksOf = (x) => { const { home, wide } = onNeck(x) ? NECK_WALKS[x.instrument] : WALKS; return { home, wide }; };
 
 /** The key's pitch classes. */
 export const keyPcs = (tonic, scaleId) => new Set(scaleSemitones(scaleById(scaleId).intervals).map((s) => (tonic + s) % 12));
@@ -231,13 +266,13 @@ export const keyPcs = (tonic, scaleId) => new Set(scaleSemitones(scaleById(scale
  * @returns {{ start: number, count: number }}
  */
 export function planStart(item, { allowed, key = null, inKey = true, walk = true, prevEnd = null, prevStart = null, random = Math.random, range = WALK }) {
-    const sign = item.dir === 'up' ? 1 : -1, full = item.how === 'run' ? runLength(item.n) : 2;
+    const sign = item.dir === 'up' ? 1 : -1, full = item.how === 'run' ? runLength(item.n) : 2, limits = onNeck(item) ? NECK_WALKS[item.instrument].all : RANGE;
     // in the key a run climbs by the key's own interval of that size (thirds: C E G B D, minor and major by turn),
     // the way a scale moves; one fixed size would leave the key at once (C E G♯)
-    if (item.how === 'run' && inKey && key && key.size >= 5 && INTERVALS[item.n]?.span) return diatonicRun(item, { allowed, key, walk, prevEnd, prevStart, random, full, range });
-    const fits = (start, count) => Array.from({ length: count }, (_, i) => start + sign * item.n * i).every((m) => m >= RANGE[0] && m <= RANGE[1] && (!inKey || !key || key.has(pc(m))));
+    if (item.how === 'run' && inKey && key && key.size >= 5 && INTERVALS[item.n]?.span) return diatonicRun(item, { allowed, key, walk, prevEnd, prevStart, random, full, range, limits });
+    const fits = (start, count) => Array.from({ length: count }, (_, i) => start + sign * item.n * i).every((m) => m >= limits[0] && m <= limits[1] && (!inKey || !key || key.has(pc(m))));
     const cands = [];
-    for (let m = RANGE[0]; m <= RANGE[1]; m++) {
+    for (let m = limits[0]; m <= limits[1]; m++) {
         if (!allowed.includes(pc(m))) continue;
         // a run as long as it stays in the key (C E G♯ is not in C major: that run is C E)
         let count = full;
@@ -275,10 +310,10 @@ function chooseStart(cands, { sign, walk, prevEnd, prevStart, random, range = WA
     return pickOf(fresh.length ? fresh : middle);
 }
 
-function diatonicRun(item, { allowed, key, walk, prevEnd, prevStart, random, full, range }) {
+function diatonicRun(item, { allowed, key, walk, prevEnd, prevStart, random, full, range, limits }) {
     const sign = item.dir === 'up' ? 1 : -1, span = INTERVALS[item.n].span;
     const keys = [];
-    for (let m = RANGE[0]; m <= RANGE[1]; m++) if (key.has(pc(m))) keys.push(m);
+    for (let m = limits[0]; m <= limits[1]; m++) if (key.has(pc(m))) keys.push(m);
     const cands = [];
     keys.forEach((m, i) => {
         if (!allowed.includes(pc(m)) && allowed.length < 12) return;

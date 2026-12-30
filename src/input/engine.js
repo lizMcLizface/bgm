@@ -207,7 +207,12 @@ export class InputEngine {
                     if (since >= CHORD_WINDOW[0] && (!p.best || check.match - check.outside > p.best.match - p.best.outside)) p.best = check;
                     if (since >= CHORD_WINDOW[1]) {
                         this.pendingChord = null;
-                        if (p.best) { s.lastChordCheck = { t: p.t, ...p.best }; this.emit({ type: 'chordCheck', t: p.t, ...p.best }); }
+                        if (p.best) { 
+                            // the level before the touch and once it has settled: a strum adds sound, a hand muting the strings takes it away
+                            const level = (from, to) => { const db = s.trace.filter((f) => f.t >= p.t + from && f.t <= p.t + to).map((f) => f.db).sort((a, b) => a - b); return db.length ? db[db.length >> 1] : null; };
+                            s.lastChordCheck = { t: p.t, ...p.best, before: level(-0.2, -0.05), after: level(0.25, 0.5) };
+                            this.emit({ type: 'chordCheck', ...s.lastChordCheck });
+                        }
                     }
                 }
             } else {

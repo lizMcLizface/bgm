@@ -571,6 +571,32 @@ the tab (shown, not judged). `/input` stays as the bench for tuning the detector
 
 Checked with synthetic plucks and simulated keys through the real page, not with an instrument.
 
+## 6c. The neck in its own right, 2026-12-30
+
+- **One instrument for the page** (`PracticePage.jsx` `withInstrument`): Piano, Guitar or Bass in the header, handed on to
+  every drill. Songs are for the piano; the bass has no strummed chords.
+- **Tab, not a staff** (`NeckRun.jsx`): frets on strings in the neck's colours, names and suggested fingers under them,
+  groups boxed. The neck is always drawn whole, nut at the left, so fret 0 never moves. The staff is a switch, off by default.
+- **Fingers** (`frets.js` `withFingers`): the cheapest way up the shape, a finger per fret with a reach where needed.
+- **Patterns for the neck** (`NECK_PATTERNS`): whole shape, root to root, one chord, chord changes (four notes a chord
+  through a progression inside the shape), and the step patterns, kept to an octave with the current group picked out.
+- **Intervals on the neck**, one note after the other, and the scale explorer on the neck.
+
+**Chord changes, reworked the same day** (`changes.js`, `neckFingers.js`). *In a line*: four notes a chord, each chord carrying on from the last,
+turning at the edges of the shape, or only up (or down), each chord starting above (below) where the last one started, and on its own root where the line begins or starts over; on all strings or a set of four. *Voice led*: each chord a close triad (or a seventh with
+its second voice from the top dropped an octave) on three or four neighbouring strings, in the inversion that moves least from the last, pulled to a chosen fret. A progression can run 1, 2 or 4 rounds
+without a stop, and the next run starts from where the last ended. No note twice running (a line along one string aside). Fingers come from the notes
+actually played: a cheapest path over hand positions for lines, whole grips for voiced chords (only index and ring lie flat).
+
+**Strummed chords, reworked the same day** (`strums.js`, `StrumDrill.jsx`, `ChordSheet.jsx`). Each chord takes the grip easiest to reach from the one before
+(hand travel, fingers that stay, how hard the shape is), kept around a chosen fret, and keeps that grip for the whole drill (`gripBook`). Full chords, or small ones on
+three or four strings, voice led. The next chord is picked ahead and shown as a chord box and faintly on the neck. A sheet under the neck has every chord as a box and as tab;
+from it: all of the progression, one change, or one chord. A touch that leaves the strings quieter than before (the hand muting), or far fainter than the last right strum, is not
+judged (`isStrum`; the engine's `chordCheck` carries the level `before` and `after`).
+
+**Inputs**: MIDI is the piano's, the audio input the guitar's and bass's; each shows only its own. Both connect again by themselves on the next visit where the
+browser still allows it (MIDI: "allow on every visit"), and a guitar input also when it is plugged in later. Disconnect turns that off.
+
 ## 7. Testing
 
 - Everything that judges is pure and unit-tested with simulated note streams: early and late notes,

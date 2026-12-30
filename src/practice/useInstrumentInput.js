@@ -8,6 +8,17 @@ const PREFS_KEY = 'calmbgm.input'; // InputPage's
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') ?? {}; } catch { return {}; } };
 const writePrefs = (patch) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...patch })); } catch { /* private window */ } };
 
+/** Set once an instrument was connected here, cleared by Disconnect: the next visit connects it again by itself. */
+const AGAIN_KEY = 'calmbgm.practice.input';
+const wantsAgain = () => { try { return localStorage.getItem(AGAIN_KEY) === 'on'; } catch { return false; } };
+const setAgain = (on) => { try { if (on) localStorage.setItem(AGAIN_KEY, 'on'); else localStorage.removeItem(AGAIN_KEY); } catch { /* private window */ } };
+/** Whether the input may be opened without the browser asking. */
+const allowed = async () => { try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'granted'; } catch { return false; } };
+
+/** A note on a string shorter than this (ms) that was not asked for is a mute or a brushed string, not a wrong note. */
+const BLIP_MS = 150;
+export const isBlip = (e) => e.type === 'off' && (e.source === 'guitar' || e.source === 'bass') && e.held < BLIP_MS;
+
 /** Passes the detector's notes to the stream, dated on the page's clock. Returns what lets go of a held note. */
 export function feedStream(engine, stream, source) {
     let held = null;
@@ -36,7 +47,7 @@ export function useInstrumentInput({ instrument, stream }) {
     const [prefs, setPrefs] = useState(() => { const p = readPrefs(); return { deviceId: p.deviceId ?? '', channel: p.channel ?? 'left' }; });
 
     const disconnect = useCallback(() => { token.current++; wanted.current = false; engine.current?.stop(); setStatus('off'); }, []);
-    const open = useCallback(async (deviceId) => {
+    const open = useCallback(async (deviceId, { quiet = false } = {}) => {
         const mine = ++token.current;
         wanted.current = true;
         setError(''); setStatus('starting');
@@ -50,14 +61,17 @@ export function useInstrumentInput({ instrument, stream }) {
             if (saved.notes) e.setNoteOptions(saved.notes);
             await e.start(deviceId);
             if (mine !== token.current) { if (!wanted.current) e.stop(); return; } // disconnected meanwhile (a newer open has already replaced this one)
-            setStatus('on');
+            setStatus('on'); setAgain(true);
+            // unplugged: off, until it is back (the devicechange below)
+            e.stream?.getTracks().forEach((t) => { t.onended = () => { if (mine === token.current) disconnect(); }; });
             listInputs().then(setDevices).catch(() => {}); // named only once the input is allowed; not worth waiting for
         } catch (err) {
             if (mine !== token.current) return;
+            wanted.current = false;
             setStatus('off');
-            setError(err?.name === 'NotAllowedError' ? 'The browser did not allow the input. Allow it from the address bar and try again.' : `The input could not be opened: ${err?.message ?? err}`);
+            if (!quiet) setError(err?.name === 'NotAllowedError' ? 'The browser did not allow the input. Allow it from the address bar and try again.' : `The input could not be opened: ${err?.message ?? err}`);
         }
-    }, [instrument]);
+    }, [instrument, disconnect]);
 
     const pick = (patch) => {
         writePrefs(patch); setPrefs((p) => ({ ...p, ...patch }));
@@ -69,8 +83,29 @@ export function useInstrumentInput({ instrument, stream }) {
         if (instrument === 'piano') { disconnect(); return; }
         engine.current?.setInstrument(instrument);
     }, [instrument, disconnect]);
+    // connected on an earlier visit, and still allowed: connected again on its own, also when it is plugged in later.
+    // A browser that would ask, or an instrument that is not there, leaves the button as it is.
+    const now = useRef(null);
+    now.current = { status, open };
+    useEffect(() => {
+        if (instrument === 'piano' || !navigator.mediaDevices) return undefined;
+        let gone = false;
+        const again = async () => {
+            if (!wantsAgain() || now.current.status !== 'off' || !(await allowed())) return;
+            if (!gone && now.current.status === 'off' && !wanted.current) await now.current.open(readPrefs().deviceId ?? '', { quiet: true });
+        };
+        again();
+        navigator.mediaDevices.addEventListener?.('devicechange', again);
+        return () => { gone = true; navigator.mediaDevices.removeEventListener?.('devicechange', again); };
+    }, [instrument]);
+    // opened without a click, the browser holds the sound back until the first one on the page
+    useEffect(() => {
+        const wake = () => engine.current?.resume?.();
+        window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
+        return () => { window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', wake); };
+    }, []);
     useEffect(() => (status === 'on' && instrument !== 'piano' ? feedStream(engine.current, stream, instrument) : undefined), [status, instrument, stream]);
     useEffect(() => disconnect, [disconnect]);
 
-    return { status, error, devices, ...prefs, connect: () => open(prefs.deviceId), disconnect, pick, engine };
+    return { status, error, devices, ...prefs, connect: () => open(prefs.deviceId), disconnect: () => { setAgain(false); disconnect(); }, pick, engine };
 }
