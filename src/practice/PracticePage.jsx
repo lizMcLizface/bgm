@@ -17,6 +17,7 @@ import { DEFAULT_SC, SC_MAX, scaleItems, isFret, tiersFor } from './scales';
 import { DEFAULT_FRET, INSTRUMENTS } from './frets';
 import { useInstrumentInput } from './useInstrumentInput';
 import InputBar, { InputChip } from './InputBar.jsx';
+import InputView from './InputView.jsx';
 import { SlotContext, SetupGroup } from './Slots.jsx';
 import ProgressionBoard from './ProgressionBoard.jsx';
 import { addRound, describeMove, handKeys, keyRound, playedChord, progressionRecordId } from './voiceLeading';
@@ -683,6 +684,8 @@ export default function PracticePage() {
                 : scMode && onNeck && view === 'drill' && !lesson && drilling && scCue.fret ? <div className="pr-neck"><Fretboard compact {...scCue.fret} detected={held.length ? held[held.length - 1] : null} wrong={scCue.marks?.[held[held.length - 1]] === 'wrong'} /></div>
                 : onNeck && ivMode && view === 'drill' && !lesson && drilling && ivCue.fret ? <div className="pr-neck"><Fretboard compact {...ivCue.fret} detected={held.length ? held[held.length - 1] : null} wrong={ivCue.marks?.[held[held.length - 1]] === 'wrong'} /></div>
                 : <PracticeKeys names={drill.names ? keyNames : null} chordRoot={cue.chordRoot ?? (timed ? timedCue?.chord.root : chord?.root) ?? 0} tonic={(timed ? timedCue?.item.tonic : ivMode ? null : scMode ? scCue.tonic : songMode ? songCue.tonic : current?.item.tonic) ?? scaleTonic} exact={cue.exact} outline={cue.outline} dim={cue.dim} root={cue.root} left={cue.left ?? []} fingers={cue.fingers ?? {}} counts={cue.counts ?? {}} held={held} marks={timed || page || view !== 'drill' ? {} : ivMode || scMode || songMode ? cue.marks ?? {} : feedback?.marks ?? {}} next={timed && timedNext && timedNext.tier <= 2 ? [...timedNext.cue.exact, ...timedNext.cue.outline, ...timedNext.cue.root] : []} onDown={screenDown} onUp={screenUp} />}
+            {onNeck && input.view && view !== 'delay' && !lesson && <InputView input={input} instrument={neckOf} chords={strumMode && view === 'drill'}
+                target={(view === 'jam' || view === 'scale' ? scaleCue?.fret : scMode ? scCue.fret : ivMode ? ivCue.fret : null)?.target?.midi ?? null} grip={strumMode && view === 'drill' ? gtCue.fret?.marks : null} />}
             <div className="pr-under" ref={setUnderEl} />
             <div className="pr-report" ref={setReportEl} />
             <p className="pr-foot">{onNeck ? strumMode ? 'Strum the connected guitar.' : `Play the connected ${neckOf}. The computer keys work here too.` : 'Play on a MIDI keyboard, click the keys, or use the computer keys (A W S E D F T G Y H U J K, Z / X for the octave).'}</p>

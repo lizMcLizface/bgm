@@ -28,8 +28,9 @@ export function InputChip({ input, instrument, names }) {
     const { status, error, channel } = input;
     return (
         <div className="pr-inputchip">
-            {status === 'on' ? <Heard engine={input.engine} channel={channel} names={names} />
+            {status === 'on' ? input.tuning ? <span className="pr-asleep tuning">Tuning, not judged</span> : <Heard engine={input.engine} channel={channel} names={names} />
                 : <button type="button" className="primary" disabled={status === 'starting'} onClick={input.connect}>{status === 'starting' ? 'Connecting…' : `Connect ${instrument}`}</button>}
+            {status === 'on' && <button type="button" className={`small${input.view ? ' on' : ''}`} aria-pressed={!!input.view} onClick={() => input.pick({ view: !input.view })} title="Tuner, pitch, the notes in the sound and the detector's settings, under the neck">{input.view ? 'Hide input' : 'Show input'}</button>}
             {error && <span className="pr-input-error">{error}</span>}
         </div>
     );

@@ -596,6 +596,8 @@ judged (`isStrum`; the engine's `chordCheck` carries the level `before` and `aft
 
 **Inputs**: MIDI is the piano's, the audio input the guitar's and bass's; each shows only its own. Both connect again by themselves on the next visit where the
 browser still allows it (MIDI: "allow on every visit"), and a guitar input also when it is plugged in later. Disconnect turns that off.
+"Show input" opens the input view under the neck (`InputView.jsx`, its parts shared with /input in `input/Monitor.jsx`): a tuner, the notes in the
+sound, the pitch trace and the detector's settings, saved with /input's. While "Tune the strings" is on, nothing played is judged.
 
 ## 7. Testing
 

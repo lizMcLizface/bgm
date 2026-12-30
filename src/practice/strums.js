@@ -130,7 +130,7 @@ const QUIETER = 3, FAINT = 15;
 export const isStrum = ({ before = null, after = null }, loud = null) => after == null || ((before == null || after > before - QUIETER) && (loud == null || after > loud - FAINT));
 
 /** A strum's check against the grip: { ok, text, strings: heard or not, per string of the grip }. */
-export const judgeStrum = (check, prompt) => ({ ...describeStrum(check, { name: prompt.chord.symbol, grip: prompt.grip, strings: NECK.strings.length }, STRUM_PASS), strings: prompt.grip.map((_, i) => (check.presence[i] ?? 0) >= STRUM_PASS.presence) });
+export const judgeStrum = (check, prompt, pass = STRUM_PASS) => ({ ...describeStrum(check, { name: prompt.chord.symbol, grip: prompt.grip, strings: NECK.strings.length }, pass), strings: prompt.grip.map((_, i) => (check.presence[i] ?? 0) >= pass.presence) });
 
 /**
  * One chord of a run on the beat: the first strum that was right, else the first at all.

@@ -37,14 +37,21 @@ export function feedStream(engine, stream, source) {
 /**
  * @param {{ instrument: 'piano'|'guitar'|'bass', stream: object }} args
  * @returns {{ status: 'off'|'starting'|'on', error: string, devices: { id: string, label: string }[], deviceId: string, channel: string,
- *   connect: () => void, disconnect: () => void, pick: (patch: { deviceId?: string, channel?: string }) => void, engine: object }} engine: a ref
+ *   connect: () => void, disconnect: () => void, pick: (patch: { deviceId?: string, channel?: string, notes?: object, strum?: object, view?: boolean }) => void, engine: object,
+ *   tuning: boolean, setTuning: (on: boolean) => void, quiet: object }} engine, quiet (tuning now): refs; view: the input view is open; notes, strum: the detector's
+ *   settings and how a strum is judged, where they were changed
  */
 export function useInstrumentInput({ instrument, stream }) {
     const engine = useRef(null), token = useRef(0), wanted = useRef(false);
     const [status, setStatus] = useState('off');
     const [error, setError] = useState('');
     const [devices, setDevices] = useState([]);
-    const [prefs, setPrefs] = useState(() => { const p = readPrefs(); return { deviceId: p.deviceId ?? '', channel: p.channel ?? 'left' }; });
+    const [prefs, setPrefs] = useState(() => { const p = readPrefs(); return { deviceId: p.deviceId ?? '', channel: p.channel ?? 'left', notes: p.notes, strum: p.strum, view: !!p.view }; });
+    // while the strings are being tuned nothing played counts
+    const [tuning, setTuning] = useState(false);
+    const quiet = useRef(false);
+    quiet.current = tuning;
+    useEffect(() => { if (status !== 'on' || !prefs.view) setTuning(false); }, [status, prefs.view]);
 
     const disconnect = useCallback(() => { token.current++; wanted.current = false; engine.current?.stop(); setStatus('off'); }, []);
     const open = useCallback(async (deviceId, { quiet = false } = {}) => {
@@ -75,6 +82,7 @@ export function useInstrumentInput({ instrument, stream }) {
 
     const pick = (patch) => {
         writePrefs(patch); setPrefs((p) => ({ ...p, ...patch }));
+        if (patch.notes) engine.current?.setNoteOptions(patch.notes);
         if (patch.channel) engine.current?.setChannel(patch.channel);
         if (patch.deviceId !== undefined && status === 'on') open(patch.deviceId);
     };
@@ -104,8 +112,8 @@ export function useInstrumentInput({ instrument, stream }) {
         window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
         return () => { window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', wake); };
     }, []);
-    useEffect(() => (status === 'on' && instrument !== 'piano' ? feedStream(engine.current, stream, instrument) : undefined), [status, instrument, stream]);
+    useEffect(() => (status === 'on' && !tuning && instrument !== 'piano' ? feedStream(engine.current, stream, instrument) : undefined), [status, tuning, instrument, stream]);
     useEffect(() => disconnect, [disconnect]);
 
-    return { status, error, devices, ...prefs, connect: () => open(prefs.deviceId), disconnect: () => { setAgain(false); disconnect(); }, pick, engine };
+    return { status, error, devices, ...prefs, connect: () => open(prefs.deviceId), disconnect: () => { setAgain(false); disconnect(); }, pick, engine, tuning, setTuning, quiet };
 }

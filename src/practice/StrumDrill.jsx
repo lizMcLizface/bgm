@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FIFTHS, progressionItem, progressionShort, PROGRESSIONS, describeChord, keyName } from './chords';
 import { keyRound } from './voiceLeading';
 import { nextItem, newRecord, shownTier } from './mastery';
-import { STRUM_TIERS, STRUM_MAX, STRUM_LAG, strumItems, makeStrumPrompt, strumNeck, judgeStrum, judgeStrumSlot, isStrum, placeOf, gripBook, chordRow, gripText } from './strums';
+import { STRUM_PASS, STRUM_TIERS, STRUM_MAX, STRUM_LAG, strumItems, makeStrumPrompt, strumNeck, judgeStrum, judgeStrumSlot, isStrum, placeOf, gripBook, chordRow, gripText } from './strums';
 import ChordBox from './ChordBox.jsx';
 import ChordSheet from './ChordSheet.jsx';
 import { Choice } from './Choice.jsx';
@@ -78,12 +78,14 @@ export default function StrumDrill({ drill, onTimed, records, onAnswer, onTier, 
         engine.setExpectedChord(prompt.notes);
         return () => engine.setExpectedChord(null);
     }, [on, timedMode, notes]); // eslint-disable-line react-hooks/exhaustive-deps
+    const pass = useRef(STRUM_PASS);
+    pass.current = { ...STRUM_PASS, ...input.strum }; // as set in the input view
     useEffect(() => {
         if (!on || timedMode) return undefined;
         return input.engine.current.on((e) => {
             const { current: cur, prompt: p, verdict: before } = live.current;
-            if (e.type !== 'chordCheck' || !cur || !p || before?.ok) return;
-            const said = judgeStrum(e, p), misses = cur.misses + (said.ok ? 0 : 1);
+            if (e.type !== 'chordCheck' || !cur || !p || before?.ok || input.quiet?.current) return;
+            const said = judgeStrum(e, p, pass.current), misses = cur.misses + (said.ok ? 0 : 1);
             if (said.ok) loud.current = e.after ?? loud.current;
             else if (!isStrum(e, loud.current)) return; // the hand muting the last chord, or finding the next one
             const done = said.ok || misses >= MISS_AFTER;
@@ -120,7 +122,7 @@ export default function StrumDrill({ drill, onTimed, records, onAnswer, onTier, 
         lag: STRUM_LAG, tiers: STRUM_TIERS, judge: judgeStrumSlot,
         expect: (p) => input.engine.current?.setExpectedChord(p?.notes ?? null),
         /** Every strum of a run: its moment on the page's clock, and whether it was the chord asked. */
-        listen: (fn) => input.engine.current?.on((e) => { if (e.type === 'chordCheck' && isStrum(e)) fn({ perf: input.engine.current.clock?.toPerf(e.t) ?? performance.now(), judge: (p) => judgeStrum(e, p) }); }) ?? (() => {}),
+        listen: (fn) => input.engine.current?.on((e) => { if (e.type === 'chordCheck' && isStrum(e) && !input.quiet?.current) fn({ perf: input.engine.current.clock?.toPerf(e.t) ?? performance.now(), judge: (p) => judgeStrum(e, p, pass.current) }); }) ?? (() => {}),
     }), [input.engine]);
 
     const showing = timedMode ? null : verdict?.prompt ?? prompt, record = current ? views[current.item.id] : null;

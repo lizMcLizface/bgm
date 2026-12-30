@@ -5,7 +5,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { InputEngine, listInputs, NECK_RANGE } from './engine';
-import { DEFAULT_NOTE_OPTIONS } from './notes';
+import { Chroma, DetectorSettings, TraceLegend, DEFAULT_NOTES, useTick } from './Monitor';
 import { NECKS, SCALES, NOTE_NAMES, CHORDS, GRIP_SHAPES, noteName, upAndDown, chordGrip, chordName, shapesFor } from './positions';
 import { SCALE_PATTERNS, scaleRun, NAV_RULES, startNav, navOptions, navStep, PROGRESSIONS, PROGRESSION_PRACTICE, progressionChords, progressionOrder, numeralIn } from './drills';
 import { ChordGrid, ScaleGrid, ProgressionList } from './Grids';
@@ -21,16 +21,11 @@ const DEFAULTS = {
     chordRoot: 7, quality: 'maj', shape: 'E', chordMode: 'strum', chordNext: 'same',
     pattern: 'updown', navRule: 'either',
     progression: 'pop', progPractice: 'sequence', progPick: 0, progFollow: 'nearest',
-    notes: { gateDb: DEFAULT_NOTE_OPTIONS.gateDb, clarity: DEFAULT_NOTE_OPTIONS.clarity, onsetRiseDb: DEFAULT_NOTE_OPTIONS.onsetRiseDb, releaseDb: DEFAULT_NOTE_OPTIONS.releaseDb },
+    notes: DEFAULT_NOTES,
     pass: { ...CHORD_PASS },
 };
 const readPrefs = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return DEFAULTS; } };
 const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* private window */ } };
-
-const useTick = (fps = 30) => {
-    const [, set] = useState(0);
-    useEffect(() => { let raf = 0, last = 0; const loop = (t) => { raf = requestAnimationFrame(loop); if (t - last > 1000 / fps) { last = t; set((n) => n + 1); } }; raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf); }, [fps]);
-};
 
 const db = (v) => (v > 0 ? 20 * Math.log10(v) : -Infinity);
 const fmtDb = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} dB` : '−∞');
@@ -45,16 +40,6 @@ function Meter({ name, meter, active, onPick, present }) {
             <span className="meter-bar"><i style={{ width: width(meter.rms) }} /><b style={{ left: width(meter.hold) }} /></span>
             <span className="meter-db">{present ? fmtDb(db(meter.hold)) : 'none'}</span>
         </button>
-    );
-}
-
-function Slider({ label, value, min, max, step, unit = '', onChange }) {
-    return (
-        <label className="slider">
-            <span>{label}</span>
-            <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} />
-            <output>{value}{unit}</output>
-        </label>
     );
 }
 
@@ -314,7 +299,7 @@ export default function InputPage() {
 
                     <Fretboard neck={neck} marks={marks} target={noteTarget} detected={prompt.kind === 'chord' || prompt.kind === 'nav' ? null : note?.midi ?? null} root={markRoot} window={fretWindow} heard={heard} upcoming={upcoming} scale={prompt.kind === 'nav' ? nav?.pcs ?? null : null} />
                     <Trace engine={engine} range={range} target={noteTarget?.midi ?? null} gateDb={prefs.notes.gateDb} clarity={prefs.notes.clarity} />
-                    <p className="ip-legend"><i className="lg-dot" /> pitch estimate (grey: under the clarity setting) <i className="lg-on" /> note <i className="lg-onset" /> onset <i className="lg-unp" /> onset without a steady pitch <i className="lg-level" /> level, gate in brown; dashed: the gate in use, raised to the input's noise floor + 12 dB when that is higher. Nothing under it is drawn or counted.</p>
+                    <TraceLegend />
                 </section>
 
                 <aside className="ip-right">
@@ -334,43 +319,12 @@ export default function InputPage() {
 
                     <div className="card">
                         <h3>Chroma{prompt.kind === 'chord' ? ' vs the grip' : ''}</h3>
-                        <div className="chroma">
-                            {s.chroma.map((v, i) => (
-                                <div key={i} className={`chroma-col${s.chord?.template?.[i] > 0.08 ? ' expected' : ''}`}>
-                                    <div className="chroma-bars">
-                                        <i style={{ height: `${v * 100}%` }} />
-                                        {s.chord && <em style={{ bottom: `${(s.chord.template[i] ?? 0) * 100}%` }} />}
-                                    </div>
-                                    <span>{NOTE_NAMES[i]}</span>
-                                </div>
-                            ))}
-                        </div>
-                        {prompt.kind === 'chord' && s.chord && <>
-                            <div className="presence">
-                                {prompt.grip.map((g, i) => (
-                                    <div key={i} className={(s.chord.presence[i] ?? 0) >= prefs.pass.presence ? 'ok' : ''}>
-                                        <span>{neck.strings.length - g.string}</span><b>{noteName(g.midi)}</b>
-                                        <span className="bar"><i style={{ width: `${(s.chord.presence[i] ?? 0) * 100}%` }} /><em style={{ left: `${prefs.pass.presence * 100}%` }} /></span>
-                                    </div>
-                                ))}
-                            </div>
-                            <p className="nums">match {s.chord.match.toFixed(2)} · outside {s.chord.outside.toFixed(2)}</p>
-                            {s.lastChordCheck && <p className="nums">last strum: match {s.lastChordCheck.match.toFixed(2)}, outside {s.lastChordCheck.outside.toFixed(2)}, weakest string {Math.min(...s.lastChordCheck.presence).toFixed(2)}</p>}
-                        </>}
+                        <Chroma state={s} grip={chordNow?.grip ?? null} strings={neck.strings.length} pass={prefs.pass} />
                     </div>
 
                     <details className="card" open>
                         <summary>Detector settings</summary>
-                        <Slider label="Gate" value={prefs.notes.gateDb} min={-80} max={-20} step={1} unit=" dB" onChange={(v) => update({ notes: { ...prefs.notes, gateDb: v } })} />
-                        <Slider label="Clarity" value={prefs.notes.clarity} min={0.5} max={0.97} step={0.01} onChange={(v) => update({ notes: { ...prefs.notes, clarity: v } })} />
-                        <Slider label="Onset rise" value={prefs.notes.onsetRiseDb} min={3} max={18} step={0.5} unit=" dB" onChange={(v) => update({ notes: { ...prefs.notes, onsetRiseDb: v } })} />
-                        <Slider label="Release" value={prefs.notes.releaseDb} min={12} max={50} step={1} unit=" dB" onChange={(v) => update({ notes: { ...prefs.notes, releaseDb: v } })} />
-                        {prompt.kind === 'chord' && <>
-                            <Slider label="String presence" value={prefs.pass.presence} min={0} max={0.6} step={0.01} onChange={(v) => update({ pass: { ...prefs.pass, presence: v } })} />
-                            <Slider label="Chord match" value={prefs.pass.match} min={0.5} max={0.99} step={0.01} onChange={(v) => update({ pass: { ...prefs.pass, match: v } })} />
-                            <Slider label="Outside at most" value={prefs.pass.outside} min={0} max={0.6} step={0.01} onChange={(v) => update({ pass: { ...prefs.pass, outside: v } })} />
-                        </>}
-                        <button onClick={() => update({ notes: DEFAULTS.notes, pass: DEFAULTS.pass })}>Reset to defaults</button>
+                        <DetectorSettings notes={prefs.notes} pass={prompt.kind === 'chord' ? prefs.pass : null} onNotes={(notes) => update({ notes })} onPass={(pass) => update({ pass })} onReset={() => update({ notes: DEFAULTS.notes, pass: DEFAULTS.pass })} />
                     </details>
 
                     <div className="card">
