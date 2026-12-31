@@ -32,22 +32,25 @@ export function planDevelopment({seed,phrase,density=0}) {
     return {start:phrase.start,operations,interval:pick(rng,[-1,1]),density:clamp(density,0,1)};
 }
 
-/** Transform copies of scale-degree motifs, before harmonic pitch realisation. */
-export function developTheme(notes,{operation='identity',meter,interval=1,density=0}) {
+/** Transform copies of scale-degree motifs, before harmonic pitch realisation.
+ * `steady` (a written song, melodicStyle.js): the tune stays on its pulse. It is displaced by a whole beat, a late entry, where half
+ * a beat put every note between the beats; it is never squeezed into half the bar; and only a note of a beat or more is divided.
+ */
+export function developTheme(notes,{operation='identity',meter,interval=1,density=0,steady=false}) {
     let out=notes.map(note=>({...note}));
-    if(!out.length)return out;
+    if(!out.length||steady&&operation==='diminish')return out;
     if(operation==='mirror'){const anchor=out[0].degree;out=out.map(note=>({...note,degree:anchor-clamp(note.degree-anchor,-4,4)}));}
     if(operation==='fragment')out=out.slice(0,Math.max(1,Math.ceil(out.length*.5)));
     if(operation==='sequence')out=out.map(note=>({...note,degree:note.degree+interval}));
     if(operation==='augment')out=out.map(note=>({...note,beat:note.beat*2,length:note.length*2}));
     if(operation==='diminish'&&density>.45)out=out.map(note=>({...note,beat:note.beat*.5,length:note.length*.5}));
-    if(operation==='displace')out=out.map(note=>({...note,beat:note.beat+meter.unitsPerBeat*.5}));
+    if(operation==='displace')out=out.map(note=>({...note,beat:note.beat+meter.unitsPerBeat*(steady?1:.5)}));
     if(operation==='extend'){
         out=out.slice(0,Math.max(1,Math.ceil(out.length*.75)));
         out[out.length-1].length=meter.units-out[out.length-1].beat;
     }
     if(operation==='ornament'&&density>.45&&out.length<16){
-        const at=out.findIndex((note,i)=>i>0&&note.length>=meter.unitsPerBeat*.5);
+        const at=out.findIndex((note,i)=>i>0&&note.length>=meter.unitsPerBeat*(steady?1:.5));
         if(at>=0){const note=out[at],half=note.length*.5;
             out.splice(at,1,{...note,length:half},{...note,beat:note.beat+half,length:half,degree:note.degree+interval,accent:false});}
     }

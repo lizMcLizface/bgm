@@ -21,6 +21,9 @@ import { subdivideSection } from './formStrategies';
 import { varyPad } from './padVariation';
 import { syncopate } from './syncopation';
 import { composeSong, hasMelodicStyle, evolveSong, changeBars } from './melodicStyle';
+import { keepPulse } from './steadyRhythm';
+import { tuneIsDue, tuneHeard } from './tuneEntrance';
+import { yieldToMelody } from './melodyRoom';
 import { songBass, songRhythm, SONG_RHYTHM_STYLES } from './songParts';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -115,15 +118,16 @@ export function arrangeBarLatest(args) {
     const bars = continuing ? oldPhrase.bars : phraseLength({ choice: args.phraseLength ?? 4, seed, bar, settings, form });
     // (with the layers following the sections each section plays its own, from the phrase it starts at)
     const layered = (s) => (s.layerFlow?.mode === 'sections' && section && SECTION_LAYERS[section.type] ? { ...s, layers: SECTION_LAYERS[section.type] } : s);
-    const base = arrangeBar({ ...args, closeFigure: true, scalePcs: chord.harmonyPcs ?? scalePcs, phraseBars: bars, phraseBoundary: !continuing, settings: layered(section ? formSettings(settings, section) : args.developForm !== false
-            ? { ...settings, sections: { ...settings.sections, mode: 'off' } } : settings),
-        rng: rngFor(seed, bar, 0x7f4a7c15) });
-    if (args.developForm !== false) base.state.phrase = { ...base.state.phrase, section };
     const developing = args.developThemes !== false, styled = hasMelodicStyle(settings);
     // (a song is written for the density the user set: the intensity's moves do not rewrite it)
     const songDensity = args.songDensity ?? settings.leadDensity ?? 0;
     const key = `${seed}/${meter.units}/${meter.groups.join(',')}/${styled ? songDensity : settings.leadDensity ?? 0}${developing ? '/development' : ''}${styled ? `/${settings.melodyStyle}` : ''}`;
     const prior = prev?.composition?.key === key ? prev.composition : null;
+    const leadDue = styled && !continuing && tuneIsDue({ tune: prior?.tune, bar, bars, meter, settings, section });
+    const base = arrangeBar({ ...args, closeFigure: true, smoothPad: styled, leadDue, scalePcs: chord.harmonyPcs ?? scalePcs, phraseBars: bars, phraseBoundary: !continuing, settings: layered(section ? formSettings(settings, section) : args.developForm !== false
+            ? { ...settings, sections: { ...settings.sections, mode: 'off' } } : settings),
+        rng: rngFor(seed, bar, 0x7f4a7c15) });
+    if (args.developForm !== false) base.state.phrase = { ...base.state.phrase, section };
     const phrase = prior?.phrase.start === base.state.phrase.start ? prior.phrase : planThemePhrase({ seed,
         start: base.state.phrase.start, section: base.state.phrase.section, previous: prior?.phrase, settings, contrast: args.contrastPhrases === true });
     const writeSong = (gen) => composeSong({ seed: gen ? seed + Math.imul(gen, 0x9e3779b1) : seed, styleName: settings.melodyStyle, preset: `${settings.progression}/${args.modeName ?? ''}`, meter,
@@ -137,7 +141,8 @@ export function arrangeBarLatest(args) {
     if (styled) phrase.sung = !!base.state.phrase.leadActive && settings.leadActivity > 0;
     // which bar of its chord this is (0 on the first): a chord held for several bars is not played the same way each time (padVariation.js)
     const chordBar = args.chordStart ? 0 : (prev?.composition?.chordBar ?? 0) + 1;
-    const composition = { key, themes, phrase, chordBar, ...(form ? { form } : {}), ...(song ? { song } : {}) };
+    const tune = styled ? { tune: tuneHeard(prior?.tune, { playing: phrase.sung, section }) } : {};
+    const composition = { key, themes, phrase, chordBar, ...tune, ...(form ? { form } : {}), ...(song ? { song } : {}) };
     const transitionFor=(s,at)=>(args.endBar==null||s?.start+s?.bars<args.endBar-1)?transitionGesture(s,at):null;
     const gestureFor=(s,at)=>args.transitionGestures===true?transitionFor(s,at):null;
     const gesture=gestureFor(section,bar),leadGesture=args.leadTransitions===true?transitionFor(section,bar):null;
@@ -161,17 +166,19 @@ export function arrangeBarLatest(args) {
     if (development) composition.development = development;
     const stored = themes[duet && duet.mode !== 'contrary motion' ? 0 : phrase.themeId][index % themeBars];
     const source = duet ? duetMotif(stored, { plan: duet, offset: index }) : development ? developTheme(stored, { operation: development.operations[index], meter,
-        interval: development.interval, density: development.density }) : stored;
+        interval: development.interval, density: development.density, steady: styled }) : stored;
     const response = index >= bars / 2;
-    const material = grammar ? grammarMotif(source, { plan: grammar, offset: index, meter }) : source;
+    // A song's variations may colour its rhythm, but a move that takes the bar off its pulse is not made (steadyRhythm.js).
+    const steady = (before, after) => (styled ? keepPulse(before, after, meter) : after);
+    const material = grammar ? steady(source, grammarMotif(source, { plan: grammar, offset: index, meter, steady: styled })) : source;
     const protectedBeats=at=>[...(prior?.melody?.resolutions??[]),...(prior?.melody?.ties??[])].flatMap(r=>[r.from,r.to]).filter(p=>p?.bar===at).map(p=>p.beat);
     const shaped = shapeFormNotes(subdivideSection(material,{motion:section?.curves&&!locked?section.motion:null,meter,
         protectedBeats:protectedBeats(bar),density:settings.leadDensity,index}), songSection(section), index, settings.sections?.mode === 'strong',section?.curves?protectedBeats(bar):[]);
     const fragmented=fragmentLead(shaped,{gesture:leadGesture,meter,protectedBeats:protectedBeats(bar)});
     const pickupGesture=args.leadPickups===true?transitionFor(section,bar):null;
-    const picked=pickupLead(fragmented,{gesture:pickupGesture,meter,protectedBeats:protectedBeats(bar)});
-    const push = (list, at, offset) => syncopate(list, { amount: locked ? 0 : settings.leadSyncopation ?? 0, meter, seed, bar: locked ? offset : at, index: offset, bars,
-        protectedBeats: protectedBeats(at), keepLast: offset === bars - 1, delay: true });
+    const picked=steady(fragmented,pickupLead(fragmented,{gesture:pickupGesture,meter,protectedBeats:protectedBeats(bar)}));
+    const push = (list, at, offset) => steady(list, syncopate(list, { amount: locked ? 0 : settings.leadSyncopation ?? 0, meter, seed, bar: locked ? offset : at, index: offset, bars,
+        protectedBeats: protectedBeats(at), keepLast: offset === bars - 1, delay: true }));
     const notes = push(picked, bar, index).map((note, i) => ({ ...note,
         degree: note.degree + (duet ? 0 : phrase.shift + (response && phrase.role === 'answer' && i === 0 ? -1 : 0)) }));
     const activeLead = base.state.phrase.leadActive && settings.leadActivity > 0;
@@ -184,15 +191,15 @@ export function arrangeBarLatest(args) {
         const horizon = args.harmonyForecast.filter(h => h.bar < phrase.start + bars).map(h => {
             const offset = h.bar - phrase.start, memory = themes[duet && duet.mode !== 'contrary motion' ? 0 : phrase.themeId][offset % themeBars];
             const motif = duet ? duetMotif(memory, { plan: duet, offset }) : development ? developTheme(memory, { operation: development.operations[offset], meter,
-                interval: development.interval, density: development.density }) : memory;
+                interval: development.interval, density: development.density, steady: styled }) : memory;
             const futureSection = form ? formEnvelope(form, h.bar, settings.sections?.mode) : section;
-            const rhythmic = grammar ? grammarMotif(motif, { plan: grammar, offset, meter }) : motif;
+            const rhythmic = grammar ? steady(motif, grammarMotif(motif, { plan: grammar, offset, meter, steady: styled })) : motif;
             const subdivided=subdivideSection(rhythmic,{motion:futureSection?.curves&&!locked?futureSection.motion:null,meter,
                 protectedBeats:protectedBeats(h.bar),density:settings.leadDensity,index:offset});
             const fragment=fragmentLead(shapeFormNotes(subdivided, songSection(futureSection), offset, settings.sections?.mode === 'strong',futureSection?.curves?protectedBeats(h.bar):[]),
                 {gesture:args.leadTransitions===true?transitionFor(futureSection,h.bar):null,meter,protectedBeats:protectedBeats(h.bar)});
-            return { ...h, ...(futureSection?.curves?{tension:futureSection.motion.tension}:{}), midpoint: bars === 8 && offset === 3, ...(fidelity ? { fidelity, centre: themeCentre(themes[duet && duet.mode !== 'contrary motion' ? 0 : phrase.themeId]) } : {}), notes: push(pickupLead(fragment,
-                {gesture:args.leadPickups===true?transitionFor(futureSection,h.bar):null,meter,protectedBeats:protectedBeats(h.bar)}), h.bar, offset).map((note, i) => ({ ...note,
+            return { ...h, ...(futureSection?.curves?{tension:futureSection.motion.tension}:{}), midpoint: bars === 8 && offset === 3, ...(fidelity ? { fidelity, centre: themeCentre(themes[duet && duet.mode !== 'contrary motion' ? 0 : phrase.themeId]) } : {}), notes: push(steady(fragment, pickupLead(fragment,
+                {gesture:args.leadPickups===true?transitionFor(futureSection,h.bar):null,meter,protectedBeats:protectedBeats(h.bar)})), h.bar, offset).map((note, i) => ({ ...note,
                 degree: note.degree + (duet ? 0 : phrase.shift + (offset >= bars / 2 && phrase.role === 'answer' && i === 0 ? -1 : 0)) })) };
         });
         if (horizon.length) {
@@ -251,7 +258,8 @@ export function arrangeBarLatest(args) {
         const shapeChords = (list, style, pattern) => {
             // In a song a rhythmic chord part plays the theme's opening rhythm (songParts.js); its section gestures stay.
             if (styled && settings.melodyParts?.rhythm !== false && SONG_RHYTHM_STYLES.includes(style) && !args.lanes)
-                return gesturePart(songRhythm(list, { notes: songTheme[index % 2], style, meter }), { gesture, meter, style, enabled: settings.thinPadUnderLead });
+                // (the gesture is given as to a running part, in its dynamics: an attack taken out of a pulse is a hole in the beat)
+                return gesturePart(songRhythm(list, { notes: songTheme[index % 2], style, meter }), { gesture, meter, style: 'sequence', enabled: settings.thinPadUnderLead });
             const split = splitPulseRoots(list, { meter, enabled: style === 'pulse' && pattern === 'split' });
             let part = spaceAccompaniment(split.rest, { rhythm, meter, style, enabled: settings.thinPadUnderLead });
             part = shapeRhythmicPart(part, { role: 'pad', style, rhythm, meter, enabled: settings.thinPadUnderLead });
@@ -349,6 +357,9 @@ export function arrangeBarLatest(args) {
         if (bass.length) base.state.bassMidi = bass[bass.length - 1].midi;
         if (counter.length) base.state.counterMidi = counter[counter.length - 1].midi;
     }
+    // In a song the chords' colour notes make room for a held melody note a semitone over them (melodyRoom.js).
+    const ahead = (composition.melody?.bars ?? []).filter(b => b.bar > bar).flatMap(b => b.events.map(e => ({ ...e, beat: e.beat + (b.bar - bar) * meter.units })));
+    if (styled) events = yieldToMelody(events, { lead: [...lead, ...ahead], chord, meter, bpm: settings.bpm });
     if (base.state.phrase.layers === 'split') events = separateLayers(events, { lead, rules: { ...DEFAULT_LAYER_RULES, ...settings.layerRules }, section, meter });
     if (section) {
         events = events.filter(e => !(section.type === 'intro' && (e.role === 'counter'

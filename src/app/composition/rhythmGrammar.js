@@ -10,18 +10,18 @@ export function planRhythmGrammar({ seed, phrase, ending }) {
     return { start: phrase.start, bars: phrase.bars, operations };
 }
 
-/** Rearticulate an existing motif; never add attacks or change its final degree. */
-export function grammarMotif(notes, { plan, offset, meter }) {
+/** Rearticulate an existing motif; never add attacks or change its final degree. In a written song (`steady`) a short ending still lasts a beat: clipped, a phrase sounds broken off. */
+export function grammarMotif(notes, { plan, offset, meter, steady = false }) {
     const out = notes.map(n => ({ ...n }));
     if (!out.length) return out;
     const operation = plan.operations[offset], beat = meter.unitsPerBeat, step = beat === 3 ? 1 : .5;
     const last = out.at(-1);
     if (operation === 'hold') last.length = meter.units - last.beat;
-    if (operation === 'short') last.length = Math.min(last.length, beat * .4);
+    if (operation === 'short') last.length = Math.min(last.length, beat * (steady ? 1 : .4));
     if (operation === 'breathe' && out.length > 2) {
         const index = out.findLastIndex((n, i) => i > 0 && i < out.length - 1 && !n.accent);
         if (index >= 0) out.splice(index, 1);
-        else last.length = Math.min(last.length, beat * .55);
+        else last.length = Math.min(last.length, beat * (steady ? 1 : .55));
     }
     if (operation === 'pickup' && out.length > 1) {
         const before = out.at(-2), at = last.beat - step;

@@ -244,9 +244,10 @@ const movement = (a, b) => {
  * @param {number[]} [previous] - previous voicing, same size
  * @param {number} [target] - MIDI note the voicing's center leans toward
  * @param {{contrary?: number, against?: number}} [options] - contrary: cost per semitone of the top voice moving the way the bass moves (against: +1 / -1)
+ *   alternatives: [{ pcs, cost }], other sets of tones that will do for the chord, each costing that many semitones of movement (used only with a previous voicing)
  * @returns {number[]} MIDI notes, ascending
  */
-export function voiceLead(pitchClasses, low, high, previous = null, target = null, { contrary = 0, against = 0 } = {}) {
+export function voiceLead(pitchClasses, low, high, previous = null, target = null, { contrary = 0, against = 0, alternatives = [] } = {}) {
     // Big chords (ninths span 13-14 semitones in close position) may not
     // fit a narrow range from every bottom note: widen it a semitone at a
     // time, alternating top and bottom, so they sit as close as possible.
@@ -266,7 +267,11 @@ export function voiceLead(pitchClasses, low, high, previous = null, target = nul
     const score = previous && previous.length
         ? (v) => movement(v, previous) + lean(v) + sameWay(v)
         : (v) => Math.abs(mean(v) - (target === null ? center : target));
-    return candidates.reduce((best, v) => (score(v) < score(best) ? v : best));
+    const best = candidates.reduce((best, v) => (score(v) < score(best) ? v : best));
+    if (!alternatives.length || !previous || !previous.length) return best;
+    let found = best, least = score(best);
+    for (const { pcs, cost } of alternatives) for (const v of voicingsInRange(pcs, low, high)) if (score(v) + cost < least) { found = v; least = score(v) + cost; }
+    return found;
 }
 
 /** The lowest MIDI note of pitch class `pc` at or above `low`. */

@@ -1,11 +1,12 @@
 import { seeded, pick, weighted } from '../random';
-import { groupStarts, unitsPerMinute } from '../meter';
+import { groupStarts, beatStarts, unitsPerMinute } from '../meter';
 import { pentatonicOf } from '../arranger';
 import { suitedStyle } from './suitedStyle';
 
 // A preset is a melodic style, a seed is a song in it (settings.melodyStyle): the style says what a tune may be, and
 // the seed writes one over the preset's own chords, as 4 bars with a repeated idea and an ending of their own.
 //   rhythms   a bar's onsets as fractions of the bar, by how busy the lead is (sparse, mid, busy); works in any metre
+//             (no long wait and then two quick notes: the whole band plays along with the tune, and that trips it)
 //   cadences  the same for the last bar, whose last note holds
 //   forms     how the 4 bars reuse the opening bar
 //   moves     scale-degree steps of the line, weighted
@@ -18,13 +19,13 @@ export const MELODIC_STYLES = {
     auto: null,
     song: { rhythms: { sparse: [[0, .5], [0, .75], [0, .5, .75]], mid: [[0, .25, .5, .75], [0, .375, .5, .75], [0, .5, .625, .75]], busy: [[0, .125, .25, .5, .75], [0, .25, .375, .5, .75]] },
         cadences: [[0], [0, .5], [0, .25, .5]], forms: ['sentence', 'period'], moves: { '-1': 4, 1: 4, '-2': 2, 2: 2, 0: 1 }, leaps: [3, 4, 5], span: [5, 9], starts: [0, 2, 4] },
-    lounge: { rhythms: { sparse: [[0, .375], [.125, .5], [0, .625], [.25, .5, .875]], mid: [[0, .375, .75], [.125, .375, .75], [0, .25, .625], [.25, .5, .625, .875]], busy: [[0, .125, .375, .625, .75], [.125, .25, .5, .625, .875]] },
+    lounge: { rhythms: { sparse: [[0, .375], [.125, .5], [0, .625], [.25, .5, .875]], mid: [[0, .375, .75], [.125, .25, .75], [0, .25, .625], [.25, .5, .625, .75]], busy: [[0, .125, .375, .625, .75], [.125, .25, .5, .625, .875]] },
         cadences: [[0], [.125], [0, .375]], forms: ['period', 'sentence'], moves: { '-1': 3, 1: 2, '-2': 3, 2: 3, 0: 1, 3: 1, '-3': 1 }, leaps: [3, 5], span: [4, 7], starts: [2, 4, 6] },
     hook: { rhythms: { sparse: [[0], [0, .75], [0, .375, .75]], mid: [[0, .375, .75], [0, .25, .5, .75], [0, .375, .625, .75]], busy: [[0, .25, .375, .625, .75, .875], [0, .125, .375, .5, .75, .875]] },
         cadences: [[0], [0, .375]], forms: ['riff', 'riff', 'sentence'], moves: { 0: 2, '-1': 2, 1: 2, 2: 2, '-2': 2 }, leaps: [3, 4, 5, 7], span: [4, 8], starts: [0, 2, 4], repeats: true },
     game: { rhythms: { sparse: [[0, .5, .75], [0, .25, .5]], mid: [[0, .25, .5, .625, .75], [0, .25, .375, .625, .75], [0, .375, .5, .75, .875]], busy: [[0, .125, .25, .375, .5, .75], [0, .25, .375, .5, .625, .75, .875], [0, .125, .25, .5, .625, .75]] },
         cadences: [[0, .25, .5], [0, .5], [0]], forms: ['sentence', 'arch'], moves: { 2: 4, '-2': 4, 1: 3, '-1': 3 }, leaps: [4, 5], span: [6, 10], starts: [0, 4] },
-    cinema: { rhythms: { sparse: [[0], [0, .75], [0, .5]], mid: [[0, .75], [0, .5, .75], [0, .625, .75]], busy: [[0, .5, .75], [0, .25, .5, .75]] },
+    cinema: { rhythms: { sparse: [[0], [0, .75], [0, .5]], mid: [[0, .75], [0, .5, .75], [0, .375, .75]], busy: [[0, .5, .75], [0, .25, .5, .75]] },
         cadences: [[0], [0, .5]], forms: ['arch', 'sentence', 'period'], moves: { 1: 3, '-1': 3, 2: 2, '-2': 1 }, leaps: [3, 4, 5], span: [5, 9], starts: [0, 4] },
     riff: { rhythms: { sparse: [[0, .375, .5], [0, .25, .625]], mid: [[0, .25, .375, .625], [0, .125, .375, .5], [0, .375, .5, .875]], busy: [[0, .125, .25, .375, .625, .75], [0, .125, .375, .5, .625, .875]] },
         cadences: [[0, .375], [0]], forms: ['riff'], moves: { 0: 3, '-1': 3, 1: 3, '-2': 1, 2: 1 }, leaps: [2, 3, 4], span: [3, 6], starts: [0, 2], repeats: true },
@@ -50,9 +51,32 @@ export function clashes(pc, chordPcs) {
     return !chordPcs.includes(pc) && chordPcs.some((tone) => [1, 11].includes((pc - tone + 12) % 12));
 }
 
+/**
+ * A bar's onsets, given as fractions of a four-beat bar, in any metre. Bars of 2, 4, 6/8 and 12/8 divide the same way, so they are only
+ * rounded. The others have to be told which notes were on a beat: scaled up, four even notes in 3/4 would be four against three, and
+ * every bar of the tune would fall between the beats. A quarter of the bar goes to the nearest beat, an eighth between two beats.
+ */
+export function placeOnsets(fractions, meter) {
+    if ([2, 4].includes(meter.units) || [6, 12].includes(meter.units) && meter.unitsPerBeat === 3) {
+        const grid = meter.unitsPerBeat === 3 ? 1 : .25;
+        return [...new Set(fractions.map((f) => Math.round(f * meter.units / grid) * grid))].filter((b) => b < meter.units);
+    }
+    const grid = meter.unitsPerBeat === 1 ? .5 : 1, strong = beatStarts(meter);
+    const weak = Array.from({ length: Math.round(meter.units / grid) }, (_, i) => i * grid).filter((at) => !strong.includes(at));
+    // (between two equally near places the later one: the middle of 5/4 is its second group)
+    const nearest = (list, target) => list.reduce((best, at) => (best === null || Math.abs(at - target) <= Math.abs(best - target) ? at : best), null);
+    const taken = [];
+    for (const onBeat of [true, false]) for (const f of fractions.filter((x) => Number.isInteger(x * 4) === onBeat)) {
+        let at = nearest(onBeat ? strong : weak.filter((x) => !taken.includes(x)), f * meter.units);
+        // an uneven bar's long group has room for one more; elsewhere a bar with fewer beats simply has fewer notes
+        if (taken.includes(at)) at = meter.unitsPerBeat === 2 ? nearest(weak.filter((x) => !taken.includes(x)), f * meter.units) : null;
+        if (at !== null) taken.push(at);
+    }
+    return taken.sort((a, z) => a - z);
+}
+
 function barRhythm(fractions, meter, gate = 1) {
-    const grid = meter.unitsPerBeat === 3 ? 1 : .25, starts = groupStarts(meter);
-    const beats = [...new Set(fractions.map((f) => Math.round(f * meter.units / grid) * grid))].filter((b) => b < meter.units);
+    const starts = groupStarts(meter), beats = placeOnsets(fractions, meter);
     return beats.map((beat, i) => ({ beat, length: ((beats[i + 1] ?? meter.units) - beat) * gate, accent: i === 0 || starts.includes(beat) }));
 }
 

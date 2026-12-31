@@ -82,6 +82,16 @@ export function padPitchClasses(pitchClasses, { rule = 'always', bassPc = null }
     const rest = pitchClasses.slice(1);
     return rest.length >= 3 ? rest : [...rest, rest[0]];
 }
+/**
+ * Other ways to fill a rootless triad, with what each costs in semitones of voice movement: the doubled third has few places in the pad's
+ * range (some chords one), so a chord could only be reached by a jump. The doubled fifth is as good; the root goes back in, where the rule
+ * lets it, only if both jump.
+ */
+export function padAlternatives(pitchClasses, pcs, { rule = 'always' } = {}) {
+    if (pitchClasses.length !== 3 || pcs === pitchClasses) return [];
+    const [, third, fifth] = pitchClasses;
+    return [{ pcs: [third, fifth, fifth], cost: 2 }, ...(rule === 'never' ? [] : [{ pcs: pitchClasses, cost: 6 }])];
+}
 export const LEAD_ENDINGS = { settled: 'Settle on the chord', open: 'Stay open (fifth or 2nd)' };
 
 export const COUNTER_MODES = { off: 'Off', answer: 'Answers the lead', harmony: 'Harmony with the lead', line: 'Own line, always' };
@@ -410,7 +420,8 @@ function decideCounter({ mode, activity }, leadActive, meter, rng, density = 0) 
     return { kind: 'melody', motif, response: vary(motif, meter, rng) };
 }
 
-function decidePhrase(bar, prevPhrase, meter, settings, rng) {
+// leadDue: the lead plays this phrase whatever the draw says (a song's tune that has waited long enough, composition/tuneEntrance.js).
+function decidePhrase(bar, prevPhrase, meter, settings, rng, leadDue = false) {
     const prevOctaves = (prevPhrase && prevPhrase.octaves) || {};
     const octaves = Object.fromEntries(Object.keys(OCTAVE_LIMITS).map((role) =>
         [role, nextOctave(role, prevOctaves[role], voiceOf(settings, role), rng)]));
@@ -423,7 +434,7 @@ function decidePhrase(bar, prevPhrase, meter, settings, rng) {
     const activity = settings.leadActivity * (shape.lead ?? 1);
     // After a phrase with lead, rest more often - room to breathe.
     const p = activity >= 1 ? 1 : prevPhrase && prevPhrase.leadActive ? activity * 0.7 : activity;
-    const leadActive = chance(rng, p);
+    const leadActive = chance(rng, p) || leadDue;
     let motif = leadActive ? makeMotif(meter, rng, settings.leadDensity || 0) : null;
     // Sometimes the last phrase's tune comes round again (only drawn when it is on).
     const repeat = leadActive && settings.leadRepeat > 0 && prevPhrase && prevPhrase.leadActive && prevPhrase.motif && chance(rng, settings.leadRepeat);
@@ -452,6 +463,18 @@ function decidePhrase(bar, prevPhrase, meter, settings, rng) {
     } else if (layers === 'split') {
         const style = pickStyle(rng, onlyStyles(settings.padWeights, RUNNING_STYLES));
         rhythm = { style, ...decidePadPattern(style, meter, leadActive, settings, rng) };
+    }
+    // In a song a sixteenth-note figure comes in from eighths and leaves through them, so the band does not change speed fourfold at a phrase start.
+    if (settings.melodyStyle && prevPhrase) {
+        const layer = rhythm ?? { style: padStyle, pattern: padPattern, step: padStep };
+        const last = prevPhrase.rhythmStyle ? { style: prevPhrase.rhythmStyle, pattern: prevPhrase.rhythmPattern, step: prevPhrase.rhythmStep }
+            : { style: prevPhrase.padStyle, pattern: prevPhrase.padPattern, step: prevPhrase.padStep };
+        const fast = (part) => part.style === 'sequence' && part.step === 0.25;
+        let next = layer;
+        if (fast(layer) && last.style !== 'sequence') next = { ...layer, step: 0.5 };
+        else if (fast(last) && ['pulse', 'arpeggio'].includes(layer.style)) next = { ...last, step: 0.5 };
+        if (rhythm) rhythm = next;
+        else ({ style: padStyle, pattern: padPattern, step: padStep } = next);
     }
     const pedal = pedalOf(settings);
     const pedalNote = pedal.mode !== 'off' && chance(rng, pedal.amount) ? pedal.mode : null;
@@ -730,10 +753,10 @@ function harmonyEvents(leadNotes, scalePcs, range) {
  * @param {function} args.rng
  * @returns {{ events: object[], state: object }} event beats/lengths in units
  */
-export function arrangeBar({ bar, meter, chord, nextChord, scalePcs, chordStart, barsLeftInChord, prev, settings, rng, phraseBars = PHRASE_BARS, phraseBoundary = bar % PHRASE_BARS === 0, closeFigure = false }) {
+export function arrangeBar({ bar, meter, chord, nextChord, scalePcs, chordStart, barsLeftInChord, prev, settings, rng, phraseBars = PHRASE_BARS, phraseBoundary = bar % PHRASE_BARS === 0, closeFigure = false, leadDue = false, smoothPad = false }) {
     // a new time signature (mid-phrase, while playing) needs rhythms in it
     const phrase = !prev || phraseBoundary || bar - prev.phrase.start >= phraseBars || prev.phrase.units !== meter.units || layersSwitched(settings, prev.phrase)
-        ? decidePhrase(bar, prev && prev.phrase, meter, settings, rng)
+        ? decidePhrase(bar, prev && prev.phrase, meter, settings, rng, leadDue)
         : prev.phrase;
 
     // With wander off a role sits at its home octave right away (a changed
@@ -773,7 +796,8 @@ export function arrangeBar({ bar, meter, chord, nextChord, scalePcs, chordStart,
         // (a bar planned before this part existed - the layers changed mid-piece - has no voicing of it to lead from)
         const voicing = chordStart || !prev || !prevVoicing || moved || prevVoicing.length !== pcs.length
             ? voiceLead(pcs, range[0], range[1], prev && prevVoicing && (sizeAware || prevVoicing.length === pcs.length) ? prevVoicing : null, target,
-                { contrary: contour * 4, against: prev && prev.bassMidi ? Math.sign(nearest(notesInRange([chord.pitchClasses[0]], ranges.bass[0], ranges.bass[1]), prev.bassMidi) - prev.bassMidi) : 0 })
+                { contrary: contour * 4, against: prev && prev.bassMidi ? Math.sign(nearest(notesInRange([chord.pitchClasses[0]], ranges.bass[0], ranges.bass[1]), prev.bassMidi) - prev.bassMidi) : 0,
+                    alternatives: smoothPad ? padAlternatives(chord.pitchClasses, pcs, { rule }) : [] })
             : prevVoicing;
         const events = padEvents({
             role,

@@ -5,6 +5,7 @@ vi.mock('../src/audio/context', () => ({
     audioContext: {
         currentTime: 0, state: 'running', resume: () => Promise.resolve(),
         createGain: () => ({ connect() {}, gain: param() }),
+        createBuffer: () => ({ getChannelData: () => new Float32Array(1), copyToChannel() {} }),
         createConstantSource: () => ({ connect() {}, disconnect() {}, start() {}, stop() {}, offset: param() }),
         createChannelSplitter: () => ({ connect() {}, disconnect() {} }),
         createChannelMerger: () => ({ connect() {}, disconnect() {} }),

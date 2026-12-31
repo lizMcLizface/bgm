@@ -1,4 +1,4 @@
-import { padPitchClasses } from './arranger';
+import { padPitchClasses, padAlternatives } from './arranger';
 import { voiceLead, diatonicChord } from './theory';
 
 const triad = [0, 4, 7], seventh = [7, 11, 2, 5];
@@ -48,4 +48,18 @@ test('contrary option charges a top voice that moves the way the bass moves', ()
     expect(topMove(down)).toBeGreaterThanOrEqual(Math.min(0, topMove(plain)));
     expect(voiceLead(next, 55, 79, first, null, { contrary: 0, against: 1 })).toEqual(plain);
     expect(voiceLead(next, 55, 79, first, null, { contrary: 6, against: 0 })).toEqual(plain); // unknown direction changes nothing
+});
+
+test('a rootless triad may double its fifth or take its root back rather than jump', () => {
+    const rule = 'unlessBass', mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+    const third = (chord) => padPitchClasses(chord, { rule, bassPc: chord[0] });
+    const eFlat = [3, 7, 10], bFlat = [10, 2, 5], from = [55, 58, 67];
+    const stiff = voiceLead(third(bFlat), 55, 74, from, 64.5), smooth = voiceLead(third(bFlat), 55, 74, from, 64.5, { alternatives: padAlternatives(bFlat, third(bFlat), { rule }) });
+    expect(third(eFlat)).toEqual([7, 10, 7]);
+    expect(Math.abs(mean(stiff) - mean(from))).toBeGreaterThan(6);
+    expect(Math.abs(mean(smooth) - mean(from))).toBeLessThan(4);
+    expect(smooth).toHaveLength(3);
+    expect(padAlternatives(bFlat, third(bFlat), { rule: 'never' }).every(({ pcs }) => !pcs.includes(10))).toBe(true);
+    expect(padAlternatives(bFlat, bFlat, { rule })).toEqual([]); // the full chord has nothing to fill
+    expect(padAlternatives([0, 4, 7, 11], [4, 7, 11], { rule })).toEqual([]);
 });

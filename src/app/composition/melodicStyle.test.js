@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MELODIC_STYLES, composeSong, scoreTheme, clashes, songStyle, mixThemes, changeBars, evolveSong } from './melodicStyle';
+import { placeOnsets, MELODIC_STYLES, composeSong, scoreTheme, clashes, songStyle, mixThemes, changeBars, evolveSong } from './melodicStyle';
 import { METERS } from '../meter';
 
 const C = [0, 2, 4, 5, 7, 9, 11];
@@ -95,5 +95,24 @@ describe('composeSong', () => {
         expect(clashes(5, [0, 4, 7])).toBe(true); // F over C major
         expect(clashes(2, [0, 4, 7])).toBe(false);
         expect(clashes(4, [0, 4, 7])).toBe(false);
+    });
+});
+
+describe('placeOnsets', () => {
+    it('leaves a four-beat bar as written and puts the beats of the tune on the beats of any other', () => {
+        expect(placeOnsets([0, .375, .5, .75], METERS['4/4'])).toEqual([0, 1.5, 2, 3]);
+        expect(placeOnsets([0, .25, .5, .75], METERS['3/4'])).toEqual([0, 1, 2]);
+        expect(placeOnsets([0, .375, .5, .75], METERS['3/4'])).toEqual([0, 1.5, 2]);
+        expect(placeOnsets([0, .25, .5, .75], METERS['5/4'])).toEqual([0, 1, 3, 4]);
+        expect(placeOnsets([0, .25, .5, .75], METERS['7/8'])).toEqual([0, 2, 4, 5]);
+        expect(placeOnsets([0, .5], METERS['6/8'])).toEqual([0, 3]);
+    });
+
+    it('is on the half-beat grid, in order and without doubles, for every rhythm in every metre', () => {
+        for (const m of Object.values(METERS)) for (const style of Object.values(MELODIC_STYLES).filter(Boolean)) for (const f of [...Object.values(style.rhythms).flat(), ...style.cadences]) {
+            const at = placeOnsets(f, m), grid = m.units === 2 ? .25 : m.unitsPerBeat === 1 ? .5 : 1;
+            expect(at.length).toBeGreaterThan(0);
+            at.forEach((b, i) => { expect(b % grid).toBe(0); expect(b).toBeLessThan(m.units); if (i) expect(b).toBeGreaterThan(at[i - 1]); });
+        }
     });
 });

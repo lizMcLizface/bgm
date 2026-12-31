@@ -55,6 +55,11 @@ describe('songBass', () => {
         expect(songBass([], { notes: tune, style: 'half', chord, range, meter })).toEqual([]);
     });
 
+    it('does not wait and then trip into the beat with two quick notes', () => {
+        expect(bassOnsets([note(0, 0, 2.5, true), note(2.5, 1, .5), note(3, 2)], { meter })).toEqual([0, 2, 3]);
+        expect(bassOnsets([note(0, 0, 1.5, true), note(1.5, 1, 1.5), note(3, 2)], { meter })).toEqual([0, 1.5, 3]); // an even push stays
+    });
+
     it('never crowds the notes, in any metre', () => {
         for (const m of Object.values(METERS)) {
             const beats = bassOnsets([note(0, 0), note(.25, 1), note(.5, 2), note(m.units - .5, 3)], { meter: m });
@@ -68,18 +73,45 @@ describe('songRhythm', () => {
     const chords = [0, .5, 1.5, 2, 3, 3.5].flatMap((beat) => [60, 64, 67].map((midi) => ({ role: 'rhythm', midi, beat, length: .3, velocity: .6 })));
     const running = [0, .5, 1, 1.5, 2, 2.5, 3, 3.5].map((beat, i) => ({ role: 'pad', midi: [60, 64, 67, 72][i % 4], beat, length: .4, velocity: .6 }));
 
-    it('stabs the chord on the theme rhythm, about as busy as the part was', () => {
-        const out = songRhythm(chords, { notes: tune, style: 'pulse', meter });
-        expect([...new Set(out.map((e) => e.beat))]).toEqual([0, .75, 1, 1.5, 2, 2.75, 3, 3.5]); // the cell twice, to stay about as busy
-        expect(out.filter((e) => e.beat === 0).map((e) => e.midi)).toEqual([60, 64, 67]);
-        expect(out.every((e) => e.role === 'rhythm' && e.length <= .3 + 1e-9)).toBe(true);
+    const beatsOf = (events) => [...new Set(events.map((e) => e.beat))];
+    const pulse = (beats, midis = [60, 64, 67, 72]) => beats.flatMap((beat) => midis.map((midi) => ({ role: 'pad', midi, beat, length: .9, velocity: .6 })));
+
+    it('keeps the pulse of the part and adds the long notes of the tune, never its rhythm at double speed', () => {
+        expect(beatsOf(songRhythm(pulse([0, 2]), { notes: tune, style: 'pulse', meter }))).toEqual([0, 2, 3]);
+        // a sparse tune under a busier part: this used to be repeated four times in the bar, as pairs of sixteenths
+        expect(beatsOf(songRhythm(pulse([0, 1, 2, 3]), { notes: [note(0, 0, 3, true), note(3, 2)], style: 'pulse', meter }))).toEqual([0, 1, 2, 3]);
+        expect(beatsOf(songRhythm(chords, { notes: tune, style: 'pulse', meter }))).toEqual([0, .5, 1.5, 2, 3, 3.5]);
     });
 
-    it('follows the shape of the tune as single notes when it is an arpeggio', () => {
-        const out = songRhythm(chords, { notes: tune, style: 'arpeggio', meter });
-        expect(out.find((e) => e.beat === .75).midi).toBe(67); // the tune's peak: the top of the chord
+    it('plays the whole chord on the beat groups with its low note held, and lighter upper notes in between, without holes', () => {
+        const out = songRhythm(pulse([0, 2]), { notes: tune, style: 'pulse', meter }), at = (beat) => out.filter((e) => e.beat === beat);
+        expect(at(0).map((e) => e.midi)).toEqual([60, 64, 67, 72]);
+        expect(at(2).map((e) => e.midi)).toEqual([60, 64, 67, 72]);
+        expect(at(3).map((e) => e.midi)).toEqual([64, 67, 72]);
+        expect(at(2).find((e) => e.midi === 60).length).toBeCloseTo(1.9);
+        expect(at(2).find((e) => e.midi === 64).length).toBeCloseTo(.95);
+        expect(at(3)[0].velocity).toBeLessThan(at(2)[0].velocity);
+    });
+
+    it('keeps the low note, then chord figure', () => {
+        const figure = [0, 1, 2, 3].flatMap((beat) => (beat % 2 ? [64, 67, 72] : [60]).map((midi) => ({ role: 'pad', midi, beat, length: .9, velocity: .6 })));
+        const out = songRhythm(figure, { notes: tune, style: 'pulse', meter });
+        for (const beat of [0, 2]) expect(out.filter((e) => e.beat === beat).map((e) => e.midi)).toEqual([60]);
+        for (const beat of [1, 3]) expect(out.filter((e) => e.beat === beat).map((e) => e.midi)).toEqual([64, 67, 72]);
+    });
+
+    it('follows the shape of the tune as single notes when it is an arpeggio, on its own attacks', () => {
+        const slow = [0, 1, 2, 3].map((beat, i) => ({ role: 'rhythm', midi: [60, 64, 67, 72][i], beat, length: 1.6, velocity: .6 }));
+        const out = songRhythm(slow, { notes: [note(0, 0, 2, true), note(2, 4, 1, true), note(3, 2)], style: 'arpeggio', meter });
+        expect(beatsOf(out)).toEqual([0, 1, 2, 3]);
         expect(out.find((e) => e.beat === 0).midi).toBe(60);
-        expect(new Set(out.map((e) => e.midi)).size).toBeGreaterThan(1);
+        expect(out.find((e) => e.beat === 2).midi).toBe(72); // the tune's peak: the top of the chord
+    });
+
+    it('is still running with one step let go, and is left at its speed', () => {
+        const thin = running.filter((e) => e.beat !== 1);
+        expect(isRunning(thin, meter)).toBe(true);
+        expect(beatsOf(songRhythm(thin, { notes: [note(0, 0, 3, true), note(3, 2)], style: 'sequence', meter }))).toEqual(thin.map((e) => e.beat));
     });
 
     it('does not turn an arpeggio into one repeated note under a tune that holds still', () => {
